@@ -41,7 +41,7 @@ jobs:
           curl -sf http://127.0.0.1:8765/ | grep -q "ScreenLink"
           curl -sf -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8765/api/metrics | grep -q 401 || true
           kill %1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
