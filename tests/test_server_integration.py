@@ -388,3 +388,69 @@ def test_disconnect_after_host_stop_still_releases_keys(cfg):
             await asyncio.sleep(0.3)
             assert ("key", "shift", False) in h.host.input.events
     run(t())
+
+
+def test_proxied_loopback_cannot_bypass_approval_or_panic_auth(cfg):
+    async def t():
+        cfg.control.approve_local = True
+        cfg.control.require_approval = True
+        asked = []
+
+        async def approver(remote, role):
+            asked.append((remote, role))
+            return "deny"
+
+        async with Harness(cfg) as h:
+            h.host.approver = approver
+            # Forwarding header from 127.0.0.1 must not get direct-loopback privileges.
+            r = await h.client.post("/api/panic", headers={"X-Forwarded-For": "203.0.113.5"})
+            assert r.status == 401
+            assert not h.host.safety.panicked
+
+            r = await h.client.post("/api/resume",
+                                    headers={"Authorization": f"Bearer {TOKEN}",
+                                             "X-Forwarded-For": "203.0.113.5"})
+            assert r.status == 403
+
+            ws = await h.client.ws_connect("/ws", headers={"X-Forwarded-For": "203.0.113.5"})
+            await ws.send_json({"type": "auth", "token": TOKEN, "role": "controller"})
+            m = await next_json(ws, "approval")
+            assert m["state"] == "pending"
+            with pytest.raises(ConnectionError):
+                await next_json(ws, "hello")
+            assert ws.close_code == 4004
+            assert asked == [("127.0.0.1 (via proxy)", "controller")]
+    run(t())
+
+
+def test_trusted_proxies_extracts_real_ip_for_approval_and_rate_limit(cfg):
+    async def t():
+        cfg.control.approve_local = True
+        cfg.control.require_approval = True
+        cfg.server.trusted_proxies = ["127.0.0.1"]
+        asked = []
+
+        async def approver(remote, role):
+            asked.append((remote, role))
+            return "allow"
+
+        async with Harness(cfg, pairing=True) as h:
+            h.host.approver = approver
+            # Rightmost untrusted IP in X-Forwarded-For is selected.
+            ws = await h.client.ws_connect(
+                "/ws", headers={"X-Forwarded-For": "198.51.100.1, 203.0.113.9, 127.0.0.1"})
+            await ws.send_json({"type": "auth", "token": TOKEN, "role": "controller"})
+            await next_json(ws, "hello")
+            assert asked == [("203.0.113.9", "controller")]
+            await ws.close()
+
+            # Rate limiting is isolated per real client IP behind trusted proxy.
+            for _ in range(5):
+                r = await h.client.post("/api/pair", json={"code": "000000"},
+                                        headers={"X-Forwarded-For": "203.0.113.10"})
+                assert r.status == 403
+            r_other = await h.client.post("/api/pair", json={"code": h.auth.pairing_code},
+                                          headers={"Forwarded": 'for="[2001:db8::1]:4321"'})
+            assert r_other.status == 200
+            assert "token" in (await r_other.json())
+    run(t())

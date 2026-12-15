@@ -184,29 +184,30 @@ class Host:
     # ------------------------------------------------------------------
     # connection approval + sharing banner
     # ------------------------------------------------------------------
-    def needs_approval(self, remote: str | None) -> bool:
+    def needs_approval(self, remote: str | None, *, proxied: bool = False) -> bool:
         c = self.cfg.control
-        return c.require_approval and not (c.approve_local and _is_loopback(remote))
+        return c.require_approval and not (c.approve_local and not proxied and _is_loopback(remote))
 
-    async def approve(self, remote: str, role: str) -> str:
+    async def approve(self, remote: str, role: str, *, proxied: bool = False) -> str:
         """Ask the person at the host whether ``remote`` may connect.
         Returns 'allow', 'view' (downgrade to viewer) or 'deny'."""
         c = self.cfg.control
-        if not self.needs_approval(remote):
+        if not self.needs_approval(remote, proxied=proxied):
             return "allow"
+        display = f"{remote} (via proxy)" if proxied and _is_loopback(remote) else remote
         if self.approver is not None:
-            return await self.approver(remote, role)
+            return await self.approver(display, role)
         if self.ui is None or not self.ui.available:
-            log.warning("denied %s: no host UI to ask for approval", remote)
+            log.warning("denied %s: no host UI to ask for approval", display)
             return "deny"
-        log.warning("waiting for the host to allow %s (%s)...", remote, role)
+        log.warning("waiting for the host to allow %s (%s)...", display, role)
         try:
-            decision = await asyncio.wait_for(asyncio.wrap_future(self.ui.ask(remote, role)),
+            decision = await asyncio.wait_for(asyncio.wrap_future(self.ui.ask(display, role)),
                                               c.approval_timeout_s + 5)
         except asyncio.TimeoutError:
             decision = "deny"
         log.warning("host %s %s", {"allow": "ALLOWED", "view": "allowed VIEW-ONLY for", "deny": "DENIED"}[decision],
-                    remote)
+                    display)
         return decision
 
     def _refresh_banner(self) -> None:
