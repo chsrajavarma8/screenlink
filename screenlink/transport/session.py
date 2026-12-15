@@ -71,9 +71,21 @@ class Session:
             log.debug("session task failed: %r", t.exception())
 
     async def close(self, code: int = 1000, reason: str = "") -> None:
-        if not self.ws.closed:
-            await self.ws.close(code=code, message=reason.encode()[:120])
+        # Stop the sender loops first, then write the close frame under the send lock: a close
+        # from another task (logout, panic, shutdown) must not interleave with a frame being
+        # written, or the client sees a broken stream (1006) instead of our close code.
         self.closed = True
+        if self.ws.closed:
+            return
+        try:
+            await asyncio.wait_for(self._send_lock.acquire(), 2.0)
+        except asyncio.TimeoutError:
+            await self.ws.close(code=code, message=reason.encode()[:120])
+            return
+        try:
+            await self.ws.close(code=code, message=reason.encode()[:120])
+        finally:
+            self._send_lock.release()
 
     # ---- settings -------------------------------------------------------
     def on_settings_changed(self) -> None:
