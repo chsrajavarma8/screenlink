@@ -52,7 +52,7 @@ Assets, from most to least sensitive:
 | T9 | E | A3 uses a view-only token for REST snapshots or file downloads | REST needs a live approved connection; sensitive endpoints need the controller role | **Fixed in 1.1** |
 | T10 | E | A token stays usable after disconnect, logout or panic | Logout revokes; panic revokes all pairing tokens; REST access ends with the connection | **Fixed in 1.1** |
 | T11 | T/I | Path traversal in file transfer, snapshots or recordings | `safe_join` sandbox for transfers; strict regex ids for snapshots and recordings; fixed file-name map | Mitigated |
-| T12 | D | Huge uploads or messages | Message cap of 6 MB, file cap of 200 MB, chunk size limit, `client_max_size`, `max_clients` | Mitigated |
+| T12 | D | Huge uploads or messages | Message cap of 6 MB, file cap of 200 MB, chunk size limit, `client_max_size`, `max_clients` (also counts connections that haven't authenticated yet), at most 16 open uploads (4 per session), bounded rate-limiter memory | Mitigated |
 | T13 | D | A recording fills the disk | Refuses to start below `min_free_mb`; stops at half of it; total-size cap and retention cleanup | **Fixed in 1.1** |
 | T14 | R/I | A4 records the host secretly | Always-on-top host sign with a timer and Stop button; terminal log line; recording needs a controller | **Fixed in 1.1** |
 | T15 | E | A4 leaves input stuck (held keys) | `release_all` on disconnect, window blur, panic and view-only | Mitigated |

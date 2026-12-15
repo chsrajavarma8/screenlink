@@ -142,6 +142,11 @@
       sessionStorage.removeItem("sl_token");
       return showLogin("The other person declined the connection.", "error");
     }
+    if (ev.code === 4005) {  // this token was logged out (here or in another tab)
+      sessionStorage.removeItem("sl_token");
+      if (S.manualClose) return showLogin("Disconnected.", "");
+      return showLogin("You were signed out. Enter a new code to reconnect.", "error");
+    }
     if (ev.code === 4001) {
       sessionStorage.removeItem("sl_token");
       return showLogin("The session was stopped on the remote computer.", "error");

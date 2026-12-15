@@ -16,6 +16,7 @@ import hashlib
 import os
 import re
 import secrets
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -68,34 +69,63 @@ class Upload:
     sha: Any
     next_seq: int = 0
     started: float = 0.0
+    overwrite: bool = False
+    owner: Any = None
 
 
 class FileTransfers:
-    def __init__(self, root: Path, max_bytes: int = 200 * 1024 * 1024, chunk_bytes: int = 256 * 1024) -> None:
+    def __init__(self, root: Path, max_bytes: int = 200 * 1024 * 1024, chunk_bytes: int = 256 * 1024,
+                 max_uploads: int = 16, max_uploads_per_owner: int = 4) -> None:
         self.root = root
         self.max_bytes = max_bytes
         self.chunk_bytes = chunk_bytes
+        self.max_uploads = max_uploads                    # open uploads in total (file handles, disk)
+        self.max_uploads_per_owner = max_uploads_per_owner  # open uploads per connected session
         self._uploads: dict[str, Upload] = {}
+        # begin/end run on executor threads: name reservation and the final rename must be atomic.
+        self._lock = threading.Lock()
 
     # ---- upload -------------------------------------------------------
-    def begin_upload(self, name: str, size: int, subdir: str = "", overwrite: bool = False) -> dict[str, Any]:
+    def _taken(self, p: Path) -> bool:
+        """A name is taken if it exists on disk or an upload in progress has reserved it."""
+        return p.exists() or any(u.path == p for u in self._uploads.values())
+
+    def _free_name(self, dest: Path) -> Path:
+        stem, suf = dest.stem, dest.suffix
+        n = 1
+        while self._taken(dest):
+            dest = dest.with_name(f"{stem} ({n}){suf}")
+            n += 1
+        return dest
+
+    def begin_upload(self, name: str, size: int, subdir: str = "", overwrite: bool = False,
+                     owner: Any = None) -> dict[str, Any]:
         if size < 0 or size > self.max_bytes:
             raise TransferError(f"file too large (limit {self.max_bytes} bytes)")
         folder = safe_join(self.root, subdir)
         folder.mkdir(parents=True, exist_ok=True)
-        dest = folder / sanitize_name(name)
-        if dest.exists() and not overwrite:
-            stem, suf = dest.stem, dest.suffix
-            n = 1
-            while dest.exists():
-                dest = folder / f"{stem} ({n}){suf}"
-                n += 1
-        uid = secrets.token_hex(8)
-        tmp = dest.with_name(dest.name + f".{uid}.part")
-        fh = open(tmp, "wb")  # noqa: SIM115 - stays open across chunks; closed in finish()/abort()
-        up = Upload(uid, dest, tmp, int(size), 0, fh, hashlib.sha256(), 0, time.monotonic())
-        self._uploads[uid] = up
+        base = folder / sanitize_name(name)
+        with self._lock:
+            if len(self._uploads) >= self.max_uploads:
+                raise TransferError(f"too many uploads in progress (limit {self.max_uploads})")
+            if owner is not None and sum(u.owner is owner for u in self._uploads.values()) \
+                    >= self.max_uploads_per_owner:
+                raise TransferError(f"too many uploads in progress for this session "
+                                    f"(limit {self.max_uploads_per_owner})")
+            dest = base
+            if not overwrite or any(u.path == dest for u in self._uploads.values()):
+                # Two uploads may never target the same final name, even with overwrite.
+                dest = self._free_name(base)
+            uid = secrets.token_hex(8)
+            tmp = dest.with_name(dest.name + f".{uid}.part")
+            fh = open(tmp, "wb")  # noqa: SIM115 - stays open across chunks; closed in end_upload()/abort()
+            self._uploads[uid] = Upload(uid, dest, tmp, int(size), 0, fh, hashlib.sha256(), 0,
+                                        time.monotonic(), bool(overwrite), owner)
         return {"id": uid, "path": str(dest.relative_to(self.root)), "chunk_bytes": self.chunk_bytes}
+
+    def owned_by(self, owner: Any) -> builtins.list[str]:
+        with self._lock:
+            return [u.id for u in self._uploads.values() if u.owner is owner]
 
     def chunk(self, uid: str, seq: int, data_b64: str) -> dict[str, Any]:
         up = self._uploads.get(uid)
@@ -120,7 +150,8 @@ class FileTransfers:
                 "progress": round(up.received / up.size, 4) if up.size else 1.0}
 
     def end_upload(self, uid: str, sha256: str | None = None) -> dict[str, Any]:
-        up = self._uploads.pop(uid, None)
+        with self._lock:
+            up = self._uploads.pop(uid, None)
         if up is None:
             raise TransferError("unknown upload id")
         up.fh.close()
@@ -131,13 +162,19 @@ class FileTransfers:
         if sha256 and sha256.lower() != digest:
             up.tmp.unlink(missing_ok=True)
             raise TransferError("sha256 mismatch")
-        os.replace(up.tmp, up.path)
+        with self._lock:
+            if not up.overwrite and up.path.exists():
+                # Something else created this name since begin_upload (another tool, a file
+                # manager...): never replace it silently, pick the next free name instead.
+                up.path = self._free_name(up.path)
+            os.replace(up.tmp, up.path)
         dt = max(1e-6, time.monotonic() - up.started)
         return {"path": str(up.path.relative_to(self.root)), "bytes": up.received, "sha256": digest,
                 "mbps": round(up.received * 8 / dt / 1e6, 2)}
 
     def abort(self, uid: str) -> None:
-        up = self._uploads.pop(uid, None)
+        with self._lock:
+            up = self._uploads.pop(uid, None)
         if up:
             up.fh.close()
             up.tmp.unlink(missing_ok=True)

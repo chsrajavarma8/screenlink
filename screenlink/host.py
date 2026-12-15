@@ -69,7 +69,8 @@ class Host:
         self.clip_sync = cfg.control.clipboard_sync
         self.clip_direction = cfg.control.clipboard_direction
         self._clip_watcher: ClipboardWatcher | None = None
-        self.files = FileTransfers(cfg.files_root, cfg.files.max_file_bytes, cfg.files.chunk_bytes) \
+        self.files = FileTransfers(cfg.files_root, cfg.files.max_file_bytes, cfg.files.chunk_bytes,
+                                   cfg.files.max_concurrent_uploads, cfg.files.max_uploads_per_session) \
             if cfg.files.enabled else None
         self.macros = JsonStore(cfg.data_dir / "macros.json", BUILTIN_MACROS)
         self.layouts = JsonStore(cfg.data_dir / "layouts.json", BUILTIN_LAYOUTS)
@@ -634,11 +635,10 @@ class Host:
 
     async def _cmd_file_upload_begin(self, p, session):
         try:
-            r = await self._in(None, self._files().begin_upload, p["name"], p["size"], p["path"], p["overwrite"])
+            r = await self._in(None, self._files().begin_upload, p["name"], p["size"], p["path"], p["overwrite"],
+                               session)
         except TransferError as e:
             raise CommandError(str(e)) from None
-        if session is not None:
-            session.uploads.add(r["id"])
         return r
 
     async def _cmd_file_upload_chunk(self, p, session):
@@ -652,8 +652,6 @@ class Host:
             r = await self._in(None, self._files().end_upload, p["upload"], p.get("sha256"))
         except TransferError as e:
             raise CommandError(str(e)) from None
-        if session is not None:
-            session.uploads.discard(p["upload"])
         self.event("file.upload", **r)
         return r
 

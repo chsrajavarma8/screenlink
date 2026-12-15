@@ -95,6 +95,8 @@ class FilesConfig:
     root: str = "~/ScreenLinkTransfers"   # sandbox for uploads/downloads
     max_file_bytes: int = 200 * 1024 * 1024
     chunk_bytes: int = 256 * 1024
+    max_concurrent_uploads: int = 16      # open uploads in total
+    max_uploads_per_session: int = 4
 
 
 @dataclass

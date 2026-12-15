@@ -97,7 +97,12 @@ def test_health_and_security_headers(cfg):
             r = await h.client.get("/api/metrics")
             assert r.status == 401
             r = await h.client.get("/api/metrics", headers={"Authorization": f"Bearer {TOKEN}"})
+            assert r.status == 403  # even the master token needs a live, approved connection
+            ws = await h.ws()
+            await next_json(ws, "hello")
+            r = await h.client.get("/api/metrics", headers={"Authorization": f"Bearer {TOKEN}"})
             assert r.status == 200 and "host" in await r.json()
+            await ws.close()
     run(t())
 
 

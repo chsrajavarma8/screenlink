@@ -62,7 +62,7 @@ ScreenLink is a single Python process on the shared computer (the **host**) that
 |----------|------|---------|
 | `GET /api/health` | none | `{ok, auth, pairing, panicked}` |
 | `POST /api/pair` | rate-limited | pairing code → token |
-| `POST /api/logout` | token | revoke this token |
+| `POST /api/logout` | token | revoke this token and close its sessions |
 | `POST /api/panic` | token (loopback: none) | emergency stop |
 | `POST /api/resume` | loopback + token | clear the panic |
 | `GET /api/metrics` | approved connection | telemetry |

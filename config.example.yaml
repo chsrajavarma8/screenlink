@@ -51,6 +51,8 @@ files:
   enabled: true
   root: ~/ScreenLinkTransfers   # uploads/downloads are sandboxed to this folder
   max_file_bytes: 209715200
+  max_concurrent_uploads: 16     # open uploads at once, all viewers together
+  max_uploads_per_session: 4
 
 data:
   dir: ~/.screenlink        # macros.json, layouts.json, snapshots/, recordings/

@@ -12,8 +12,12 @@ GET  /api/metrics           host + per-session telemetry                        
 GET  /api/snapshot          fresh PNG screenshot                                (token)
 GET  /api/snapshots/{name}  a saved snapshot                                    (token)
 GET  /api/files/download    ?path=... direct file download from transfer root   (token)
+GET  /api/recordings/{id}/{file}  recording video / index / export              (token)
+POST /api/logout            revoke this token and close its sessions             (bearer only)
 
-HTTP API auth: ``Authorization: Bearer <token>``.
+HTTP API auth: ``Authorization: Bearer <token>``. "(token)" means a token with a live WebSocket
+connection the host approved (the master token included); snapshots, files and recordings
+also need that connection to have control.
 """
 from __future__ import annotations
 
@@ -24,8 +28,8 @@ import logging
 import re
 import ssl
 from pathlib import Path
-from typing import Any
-from urllib.parse import urlparse
+from dataclasses import dataclass, field
+from urllib.parse import quote, urlparse
 
 from aiohttp import WSMsgType, web
 
@@ -54,6 +58,16 @@ SECURITY_HEADERS = {
 _PROXY_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP", "True-Client-IP")
 _IPNet = ipaddress.IPv4Network | ipaddress.IPv6Network
 _IPAddr = ipaddress.IPv4Address | ipaddress.IPv6Address
+
+
+def content_disposition(filename: str) -> str:
+    """``attachment`` header that is safe for any file name (RFC 6266 / RFC 5987).
+
+    The plain ``filename=`` fallback keeps only ``[A-Za-z0-9._-]`` so quotes, semicolons,
+    CR/LF and other header-breaking characters can never get through; the exact
+    (Unicode) name travels percent-encoded in ``filename*``."""
+    fallback = re.sub(r"[^A-Za-z0-9._-]+", "_", filename).strip("._")[:120] or "download"
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
 
 
 def _is_loopback(remote: str | None) -> bool:
@@ -128,6 +142,13 @@ async def security_headers(request: web.Request, handler):
     return resp
 
 
+@dataclass
+class _Live:
+    """The host-approved WebSocket sessions that use one token."""
+    role: str
+    sessions: set[Session] = field(default_factory=set)
+
+
 class Server:
     def __init__(self, host, auth: Authenticator) -> None:
         self.host = host
@@ -136,9 +157,11 @@ class Server:
         self._trusted_proxies: tuple[_IPNet, ...] = tuple(
             ipaddress.ip_network(entry, strict=False) for entry in self.cfg.server.trusted_proxies
         )
-        # token -> [role, live connections]. REST access needs a live connection the host allowed.
-        self._live: dict[str, list[Any]] = {}
+        # token -> its approved live sessions. REST access needs a live connection the host allowed.
+        self._live: dict[str, _Live] = {}
         host.panic_hooks.append(self._revoke_all)
+        # WebSockets that hold a client slot but are not a Session yet: waiting for the auth
+        # message or for the host's Allow / Deny. They count against max_clients.
         self._pending = 0
         self.app = web.Application(middlewares=[security_headers], client_max_size=8 * 1024 * 1024)
         r = self.app.router
@@ -190,23 +213,35 @@ class Server:
             return h[7:].strip()
         return None
 
-    def require_auth(self, request: web.Request, control: bool = True) -> str:
-        """Valid token AND (master token, or a token with a live connection the host approved).
+    def require_auth(self, request: web.Request, control: bool = True, live: bool = True) -> str:
+        """Valid token AND a live WebSocket connection with that token that the host approved.
         ``control=True`` additionally requires that connection to have control (not view-only):
         snapshots, files and recordings are as sensitive as the mouse and keyboard.
+        The master token gets no exemption: knowing it is not the same as the host having
+        clicked Allow. Only ``live=False`` (panic, resume) skips the connection check.
         Returns the token."""
         tok = self.bearer(request)
         if not self.auth.check(tok, self.remote(request)):
             raise web.HTTPUnauthorized(text=json.dumps({"error": "unauthorized"}), content_type="application/json")
-        if not self.auth.enabled or self.auth.is_master(tok):
+        if not self.auth.enabled or not live:
             return tok or ""
-        live = self._live.get(tok or "")
-        if not live or live[1] <= 0:
+        entry = self._live.get(tok or "")
+        if entry is None or not entry.sessions:
             raise web.HTTPForbidden(text=json.dumps({"error": "not approved by the host"}),
                                     content_type="application/json")
-        if control and live[0] != "controller":
+        if control and entry.role != "controller":
             raise web.HTTPForbidden(text=json.dumps({"error": "view-only session"}), content_type="application/json")
         return tok or ""
+
+    async def close_token_sessions(self, token: str, code: int = 4005, reason: str = "logged out") -> int:
+        """Disconnect every live session that authenticated with ``token``."""
+        entry = self._live.pop(token, None)
+        if entry is None:
+            return 0
+        sessions = list(entry.sessions)
+        for s in sessions:
+            await s.close(code=code, reason=reason)
+        return len(sessions)
 
     def _revoke_all(self) -> None:
         """Panic: every pairing-issued token stops working; reconnecting needs a new code."""
@@ -262,33 +297,38 @@ class Server:
             raise web.HTTPServiceUnavailable(text="panic stop active; resume on the host")
         if len(self.host.sessions) + self._pending >= self.cfg.server.max_clients:
             raise web.HTTPServiceUnavailable(text="too many clients")
-        ws = web.WebSocketResponse(compress=False, heartbeat=15.0, max_msg_size=6 * 1024 * 1024)
-        await ws.prepare(request)
-        auth = await self._authenticate_ws(ws, remote)
-        if auth is None:
-            return ws
-        role, token = auth
-        # Hold the connection until the person at the host clicks Allow / Deny.
+        # Take the slot *before* the handshake so clients that never send the auth message
+        # (they have AUTH_TIMEOUT_S) or wait for approval can't exceed max_clients.
         self._pending += 1
         try:
+            ws = web.WebSocketResponse(compress=False, heartbeat=15.0, max_msg_size=6 * 1024 * 1024)
+            await ws.prepare(request)
+            auth = await self._authenticate_ws(ws, remote)
+            if auth is None:
+                return ws
+            role, token = auth
+            # Hold the connection until the person at the host clicks Allow / Deny.
             if self.host.needs_approval(remote, proxied=proxied):
                 await ws.send_json({"type": "approval", "state": "pending",
                                     "timeout_s": self.cfg.control.approval_timeout_s})
             decision = await self.host.approve(remote, role, proxied=proxied)
+            if ws.closed:
+                return ws
+            if not self.auth.is_valid(token):  # logged out (or panic) while waiting for approval
+                await ws.close(code=4005, message=b"token revoked")
+                return ws
+            if decision == "deny" or self.host.safety.panicked:
+                await ws.close(code=4004, message=b"denied by host")
+                return ws
+            if decision == "view":
+                role = "viewer"
+            session = Session(self.host, ws, remote, controller=(role == "controller"))
+            live = self._live.setdefault(token, _Live(role))
+            if not live.sessions or role == "controller":
+                live.role = role
+            live.sessions.add(session)
         finally:
             self._pending -= 1
-        if ws.closed:
-            return ws
-        if decision == "deny" or self.host.safety.panicked:
-            await ws.close(code=4004, message=b"denied by host")
-            return ws
-        if decision == "view":
-            role = "viewer"
-        live = self._live.setdefault(token, [role, 0])
-        if live[1] == 0 or role == "controller":
-            live[0] = role
-        live[1] += 1
-        session = Session(self.host, ws, remote, controller=(role == "controller"))
         hk = self.cfg.control.panic_hotkey
         log.warning(">>> %s CONNECTED as %s (session %s)%s", remote, role, session.id,
                     f" -- press {hk.upper()} to disconnect everyone" if hk else "")
@@ -298,8 +338,8 @@ class Server:
             log.warning("<<< %s disconnected (session %s)", remote, session.id)
             cur = self._live.get(token)
             if cur is not None:
-                cur[1] -= 1
-                if cur[1] <= 0:
+                cur.sessions.discard(session)
+                if not cur.sessions:
                     self._live.pop(token, None)
         return ws
 
@@ -326,11 +366,15 @@ class Server:
 
     # ---- REST -----------------------------------------------------------
     async def api_logout(self, request: web.Request):
-        """Secure logout: the pairing token stops working immediately."""
+        """Secure logout: a pairing token stops working immediately and every WebSocket
+        session opened with it is disconnected. The master token can't be revoked at
+        runtime, so its sessions (possibly other devices) are left alone."""
         tok = self.bearer(request)
         revoked = self.auth.revoke(tok)
-        self._live.pop(tok or "", None)
-        return web.json_response({"logged_out": True, "revoked": revoked})
+        closed = await self.close_token_sessions(tok) if revoked and tok else 0
+        if closed:
+            log.warning("logout from %s: closed %d session(s)", self.remote(request), closed)
+        return web.json_response({"logged_out": True, "revoked": revoked, "closed": closed})
 
     async def api_recording_file(self, request: web.Request):
         self.require_auth(request)
@@ -349,21 +393,21 @@ class Server:
             raise web.HTTPNotFound()
         headers = {"Content-Type": ctype, "Cache-Control": "private, no-store"}
         if request.query.get("download"):
-            title = re.sub(r"[^\w.-]+", "_", self.host.recordings.meta(rid).get("name", rid))[:60] or rid
+            title = str(self.host.recordings.meta(rid).get("name") or rid)[:60]
             ext = {"video": ".mjpeg", "index": ".jsonl"}.get(name, "." + name.split(".")[-1])
-            headers["Content-Disposition"] = f'attachment; filename="{title}{ext}"'
+            headers["Content-Disposition"] = content_disposition(title + ext)
         return web.FileResponse(p, headers=headers)   # supports Range requests (seeking)
 
     async def api_panic(self, request: web.Request):
         if not self.is_direct_loopback(request):
-            self.require_auth(request, control=False)
+            self.require_auth(request, control=False, live=False)  # any valid token may stop everything
         self.host.panic(f"HTTP {self.remote(request)}")
         return web.json_response({"panicked": True})
 
     async def api_resume(self, request: web.Request):
         if not self.is_direct_loopback(request):
             raise web.HTTPForbidden(text="resume is only allowed from the host itself")
-        self.require_auth(request)
+        self.require_auth(request, live=False)  # after a panic no session is live
         self.host.resume()
         return web.json_response(self.host.safety.status())
 
@@ -399,7 +443,7 @@ class Server:
             p = self.host.files.stat_download(request.query.get("path", ""))
         except TransferError as e:
             raise web.HTTPNotFound(text=str(e)) from None
-        return web.FileResponse(p, headers={"Content-Disposition": f'attachment; filename="{p.name}"'})
+        return web.FileResponse(p, headers={"Content-Disposition": content_disposition(p.name)})
 
 
 def ssl_context(cert: str | None, key: str | None) -> ssl.SSLContext | None:

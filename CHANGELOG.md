@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Security
+
+These fixes are listed in detail in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md#follow-up-fixes-after-110-from-github-issues).
+
+- The master token no longer bypasses the host's approval on REST. `/api/snapshot`, `/api/files/download`, `/api/recordings/...` and `/api/metrics` need a live connection the host allowed, and the controller role where it applies (#10).
+- `POST /api/logout` now also disconnects every open session that used the token, with close code 4005 (#7).
+- Limits on resources: the rate limiter's memory is capped, uploads are capped by `files.max_concurrent_uploads` and `files.max_uploads_per_session`, and WebSockets that haven't authenticated yet count against `max_clients` (#8).
+- Download file names are made safe in the `Content-Disposition` header, and the exact name is sent percent-encoded in `filename*` (#9).
+
+### Fixed
+
+- Two uploads with the same name running at once no longer overwrite each other. The second one is saved as `name (1).ext` (#12).
+
 ## [1.1.0] - 2026-12-15
 
 ### Security

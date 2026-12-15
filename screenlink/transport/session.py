@@ -39,7 +39,6 @@ class Session:
         self._ack_event = asyncio.Event()
         self.stream_w = 0
         self.stream_h = 0
-        self.uploads: set[str] = set()
         self._tasks: set[asyncio.Task] = set()
         self._send_lock = asyncio.Lock()
         self._last_err: dict[str, float] = {}
@@ -110,7 +109,7 @@ class Session:
             for t in list(self._tasks):
                 t.cancel()
             if host.files:
-                for uid in list(self.uploads):
+                for uid in host.files.owned_by(self):
                     host.files.abort(uid)
             host.unregister(self)
 

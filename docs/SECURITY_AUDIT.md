@@ -67,6 +67,32 @@ This allows WebSocket connections to any host from the page. Script injection is
 
 `sha1` is used only to notice clipboard changes, never for security. Marked `usedforsecurity=False`.
 
+## Follow-up fixes (after 1.1.0, from GitHub issues)
+
+### F1 (#10, High, fixed): the master token skipped the approval and role checks on REST
+
+`require_auth` returned early for the master token, so it could read `/api/snapshot`, `/api/files/download` and `/api/recordings/...` with no approved connection, or after the host allowed it as view-only. **Fix:** the master token gets the same checks as a pairing token: a live, host-approved WebSocket with that token, and the controller role where `control=True`. Only `/api/panic` and `/api/resume` (loopback only) skip the live-connection check. **Test:** `test_master_token_needs_live_approved_controller_for_rest`.
+
+### F2 (#7, Medium, fixed): logout left open WebSocket sessions running
+
+`POST /api/logout` revoked the token but did not close sessions already connected with it. **Fix:** the server tracks the sessions for each token and closes them with code 4005 on logout. A token that is logged out while it waits for the Allow popup is not let in. The master token can't be revoked, so its logout doesn't close other devices. **Tests:** `test_logout_closes_open_websocket_sessions`, `test_logout_during_approval_does_not_connect`.
+
+### F3 (#8, Medium, fixed): resource exhaustion
+
+- `RateLimiter` kept one entry for every IP it ever saw. Now checking an IP doesn't create an entry, expired entries are removed, and at most 10,000 IPs with 5 events each are kept.
+- Uploads had no limit on how many could be open at once. Now `files.max_concurrent_uploads` (16) applies in total and `files.max_uploads_per_session` (4) per session.
+- A WebSocket took a `max_clients` slot only after it authenticated. Now the slot is taken before the handshake, so connections that never send the auth message count too.
+
+**Tests:** `test_rate_limiter_memory_is_bounded`, `test_concurrent_upload_caps`, `test_preauth_websockets_count_against_max_clients`.
+
+### F4 (#9, Medium, fixed): unsanitized file name in the `/api/files/download` header
+
+**Fix:** one helper, `content_disposition()`, builds the header for file downloads and recordings. The `filename=` fallback is reduced to `[A-Za-z0-9._-]`, and the exact name is sent percent-encoded in `filename*` (RFC 6266). **Tests:** `test_content_disposition_is_always_well_formed`, `test_download_header_sanitized`.
+
+### F5 (#12, Medium, fixed): two uploads with the same name lost one file
+
+A free name was picked only against files on disk, so two uploads of the same name running at once both got it, and the second one to finish replaced the first. **Fix:** a name is also taken if an upload in progress has reserved it, and reserving a name is atomic. At `end_upload`, if the name now exists and `overwrite` is off, the next free name is used. **Tests:** `test_two_uploads_with_same_name_keep_both`, `test_upload_does_not_replace_file_created_meanwhile`.
+
 ## Checks with no findings
 
 - **Secrets:** no tokens, keys or passwords in the code, tests or docs. `.env`, `*.pem`, `*.key` and local configs are git-ignored. Tokens are generated at runtime with `secrets`.

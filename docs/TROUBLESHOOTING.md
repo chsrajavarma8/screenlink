@@ -67,6 +67,8 @@ Rough worst-case math: `avg_kb × fps × 8 / 1000 = Mbps` (from `bench-local`).
 ## Connection problems
 
 - `401` / closes with 4003: the token is wrong, or the IP is rate-limited after 5 failures. Wait 60 s.
+- Closes with 4005: this token was logged out (for example with **Disconnect** in another tab). Pair again.
+- `403 not approved by the host` on `/api/...`: REST calls need an open connection the host allowed, even with the master token. Connect first, then call the API with the same token.
 - Pairing code rejected: it's single-use and expires after 5 minutes. Restart, or call `auth.new_pairing_code()`. 20 failed guesses rotate it.
 - `403 origin not allowed`: you're opening the UI through a different host name than the browser origin, for example behind a reverse proxy. Add the origin to `server.allowed_origins`.
 - `503 panic stop active`: on the host, run `curl -X POST -H "Authorization: Bearer TOKEN" http://127.0.0.1:8765/api/resume`, or restart.
