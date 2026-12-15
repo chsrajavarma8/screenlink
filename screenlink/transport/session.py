@@ -43,6 +43,7 @@ class Session:
         self._send_lock = asyncio.Lock()
         self._last_err: dict[str, float] = {}
         self.closed = False
+        self._close_done: asyncio.Event | None = None  # set while a server-side close runs
         self.connected_at = time.time()
 
     # ---- sending ------------------------------------------------------
@@ -77,15 +78,19 @@ class Session:
         self.closed = True
         if self.ws.closed:
             return
+        done = self._close_done = asyncio.Event()
         try:
-            await asyncio.wait_for(self._send_lock.acquire(), 2.0)
-        except asyncio.TimeoutError:
-            await self.ws.close(code=code, message=reason.encode()[:120])
-            return
-        try:
-            await self.ws.close(code=code, message=reason.encode()[:120])
+            try:
+                await asyncio.wait_for(self._send_lock.acquire(), 2.0)
+            except asyncio.TimeoutError:
+                await self.ws.close(code=code, message=reason.encode()[:120])
+                return
+            try:
+                await self.ws.close(code=code, message=reason.encode()[:120])
+            finally:
+                self._send_lock.release()
         finally:
-            self._send_lock.release()
+            done.set()
 
     # ---- settings -------------------------------------------------------
     def on_settings_changed(self) -> None:
@@ -124,6 +129,14 @@ class Session:
                 for uid in host.files.owned_by(self):
                     host.files.abort(uid)
             host.unregister(self)
+            # Closed from another task (logout, panic): the read loop ends as soon as closing
+            # starts. Don't let the handler return -- and aiohttp drop the connection -- before
+            # the close handshake is done, or the client sees 1006 instead of our close code.
+            if self._close_done is not None:
+                try:
+                    await asyncio.wait_for(self._close_done.wait(), 5.0)
+                except asyncio.TimeoutError:
+                    pass
 
     async def _on_text(self, text: str) -> None:
         try:
