@@ -51,11 +51,72 @@ SECURITY_HEADERS = {
 }
 
 
+_PROXY_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP", "True-Client-IP")
+_IPNet = ipaddress.IPv4Network | ipaddress.IPv6Network
+_IPAddr = ipaddress.IPv4Address | ipaddress.IPv6Address
+
+
 def _is_loopback(remote: str | None) -> bool:
     try:
         return ipaddress.ip_address((remote or "").split("%")[0]).is_loopback
     except ValueError:
         return False
+
+
+def _parse_ip(raw: str | None) -> _IPAddr | None:
+    s = (raw or "").strip().strip('"').strip("'")
+    if not s:
+        return None
+    if s.startswith("["):
+        end = s.find("]")
+        if end == -1:
+            return None
+        s = s[1:end]
+    elif s.count(":") == 1:  # IPv4:port
+        s = s.split(":", 1)[0]
+    s = s.split("%", 1)[0]
+    try:
+        return ipaddress.ip_address(s)
+    except ValueError:
+        return None
+
+
+def _ip_in_networks(addr: _IPAddr | None, nets: tuple[_IPNet, ...]) -> bool:
+    if addr is None:
+        return False
+    return any(
+        (isinstance(addr, ipaddress.IPv4Address) and isinstance(net, ipaddress.IPv4Network) and addr in net)
+        or (isinstance(addr, ipaddress.IPv6Address) and isinstance(net, ipaddress.IPv6Network) and addr in net)
+        for net in nets
+    )
+
+
+def _extract_forwarded_ip(request: web.Request, trusted_nets: tuple[_IPNet, ...]) -> str | None:
+    candidates: list[_IPAddr] = []
+    xff = request.headers.get("X-Forwarded-For")
+    if xff:
+        for part in xff.split(","):
+            addr = _parse_ip(part)
+            if addr is not None:
+                candidates.append(addr)
+    elif "Forwarded" in request.headers:
+        for item in request.headers["Forwarded"].split(","):
+            for param in item.split(";"):
+                k, sep, v = param.strip().partition("=")
+                if sep and k.lower() == "for":
+                    addr = _parse_ip(v)
+                    if addr is not None:
+                        candidates.append(addr)
+    if candidates:
+        for addr in reversed(candidates):
+            if not _ip_in_networks(addr, trusted_nets):
+                return str(addr)
+        return str(candidates[0])
+    for hdr in ("CF-Connecting-IP", "True-Client-IP", "X-Real-IP"):
+        addr = _parse_ip(request.headers.get(hdr))
+        if addr is not None:
+            return str(addr)
+    return None
 
 
 @web.middleware
@@ -72,6 +133,9 @@ class Server:
         self.host = host
         self.auth = auth
         self.cfg = host.cfg
+        self._trusted_proxies: tuple[_IPNet, ...] = tuple(
+            ipaddress.ip_network(entry, strict=False) for entry in self.cfg.server.trusted_proxies
+        )
         # token -> [role, live connections]. REST access needs a live connection the host allowed.
         self._live: dict[str, list[Any]] = {}
         host.panic_hooks.append(self._revoke_all)
@@ -104,9 +168,21 @@ class Server:
         await self.host.stop()
 
     # ---- helpers ------------------------------------------------------
-    @staticmethod
-    def remote(request: web.Request) -> str:
-        return request.remote or "?"
+    def remote(self, request: web.Request) -> str:
+        peer = request.remote or "?"
+        if self._trusted_proxies and _ip_in_networks(_parse_ip(peer), self._trusted_proxies):
+            fwd = _extract_forwarded_ip(request, self._trusted_proxies)
+            if fwd:
+                return fwd
+        return peer
+
+    def is_proxied(self, request: web.Request) -> bool:
+        if any(h in request.headers for h in _PROXY_HEADERS):
+            return True
+        return bool(self._trusted_proxies) and _ip_in_networks(_parse_ip(request.remote), self._trusted_proxies)
+
+    def is_direct_loopback(self, request: web.Request) -> bool:
+        return _is_loopback(request.remote) and not self.is_proxied(request)
 
     def bearer(self, request: web.Request) -> str | None:
         h = request.headers.get("Authorization", "")
@@ -178,6 +254,7 @@ class Server:
     # ---- WebSocket ------------------------------------------------------
     async def websocket(self, request: web.Request):
         remote = self.remote(request)
+        proxied = self.is_proxied(request)
         if not self.origin_ok(request):
             log.warning("rejected WebSocket from foreign origin %s (%s)", request.headers.get("Origin"), remote)
             raise web.HTTPForbidden(text="origin not allowed")
@@ -194,10 +271,10 @@ class Server:
         # Hold the connection until the person at the host clicks Allow / Deny.
         self._pending += 1
         try:
-            if self.host.needs_approval(remote):
+            if self.host.needs_approval(remote, proxied=proxied):
                 await ws.send_json({"type": "approval", "state": "pending",
                                     "timeout_s": self.cfg.control.approval_timeout_s})
-            decision = await self.host.approve(remote, role)
+            decision = await self.host.approve(remote, role, proxied=proxied)
         finally:
             self._pending -= 1
         if ws.closed:
@@ -278,13 +355,13 @@ class Server:
         return web.FileResponse(p, headers=headers)   # supports Range requests (seeking)
 
     async def api_panic(self, request: web.Request):
-        if not _is_loopback(request.remote):
+        if not self.is_direct_loopback(request):
             self.require_auth(request, control=False)
         self.host.panic(f"HTTP {self.remote(request)}")
         return web.json_response({"panicked": True})
 
     async def api_resume(self, request: web.Request):
-        if not _is_loopback(request.remote):
+        if not self.is_direct_loopback(request):
             raise web.HTTPForbidden(text="resume is only allowed from the host itself")
         self.require_auth(request)
         self.host.resume()

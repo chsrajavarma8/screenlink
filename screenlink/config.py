@@ -67,6 +67,7 @@ class ServerConfig:
     tls_cert: str | None = None
     tls_key: str | None = None
     allowed_origins: list[str] = field(default_factory=list)  # extra allowed WS origins
+    trusted_proxies: list[str] = field(default_factory=list)  # proxy IPs/CIDRs whose forwarding headers are trusted
 
 
 @dataclass
@@ -306,6 +307,11 @@ def validate(cfg: Config) -> None:
             f"({sv.host}). Enable auth or pass --allow-insecure-lan if you really mean it.")
     if bool(sv.tls_cert) != bool(sv.tls_key):
         raise ValueError("server.tls_cert and server.tls_key must be given together")
+    for entry in sv.trusted_proxies:
+        try:
+            ipaddress.ip_network(entry, strict=False)
+        except ValueError as e:
+            raise ValueError(f"server.trusted_proxies: invalid IP/CIDR {entry!r}") from e
     r = cfg.recording
     if r.default_quality not in ("low", "balanced", "high", "ultra"):
         raise ValueError("recording.default_quality must be low, balanced, high or ultra")

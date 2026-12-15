@@ -104,10 +104,16 @@ def test_env_list_value():
     ({"stream": {"format": "gif"}}, "format"),
     ({"stream": {"nope": 1}}, "unknown config key"),
     ({"server": {"tls_cert": "a.pem"}}, "together"),
+    ({"server": {"trusted_proxies": ["not-an-ip"]}}, "trusted_proxies"),
 ])
 def test_config_validation(over, msg):
     with pytest.raises(ValueError, match=msg):
         load_config(None, over, environ={})
+
+
+def test_trusted_proxies_config_valid():
+    cfg = load_config(None, {"server": {"trusted_proxies": ["127.0.0.1", "::1", "10.0.0.0/8"]}}, environ={})
+    assert cfg.server.trusted_proxies == ["127.0.0.1", "::1", "10.0.0.0/8"]
 
 
 def test_no_auth_allowed_on_loopback_or_with_explicit_flag():
