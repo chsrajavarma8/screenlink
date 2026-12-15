@@ -1,0 +1,11 @@
+# Core
+mss>=9.0            # cross-platform screen capture
+Pillow>=10.0        # JPEG/WebP/PNG encoding (ships libjpeg-turbo)
+numpy>=1.24         # change detection
+aiohttp>=3.9        # asyncio HTTP + WebSocket server/client
+pynput>=1.7         # input injection + panic hotkey on Linux/macOS
+PyYAML>=6.0         # YAML config files
+
+# Strongly recommended accelerators (installed automatically, used when importable)
+opencv-python-headless>=4.8 ; platform_machine != "armv7l"   # 5-10x faster non-integer scaling
+dxcam>=0.0.5 ; sys_platform == "win32"                        # DXGI capture: ~2 ms vs ~30 ms GDI

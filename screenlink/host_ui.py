@@ -1,0 +1,331 @@
+"""Host-side UI: the Allow / Deny connection popup and the persistent
+"your screen is being shared" banner.
+
+Everything Tk runs on ONE dedicated thread (Tk is not thread-safe); other
+threads talk to it through a queue. If no GUI is available (headless Linux,
+no tkinter), ``available`` is False and the caller decides what to do.
+
+Security notes
+--------------
+* The popup defaults to **Deny**: Enter/Escape/closing the window/timeout all deny.
+* Each request is shown for at most ``timeout_s`` seconds, then auto-denied.
+* The banner stays on top while anyone is connected, shows who and with what
+  rights, and offers *View only* and *Stop sharing* (= panic) buttons.
+* On Windows the banner is a no-activate tool window: it never steals keyboard
+  focus from the app being remote-controlled and is hidden from the window list.
+"""
+from __future__ import annotations
+
+import logging
+import queue
+import threading
+import time
+from concurrent.futures import Future
+from typing import Any, Callable
+
+from .platform_utils import IS_WINDOWS
+
+log = logging.getLogger(__name__)
+
+ALLOW, VIEW, DENY = "allow", "view", "deny"
+
+BG = "#14161c"
+FG = "#e8eaf0"
+MUTED = "#9aa3b5"
+RED = "#e5484d"
+GREEN = "#2f9e63"
+BLUE = "#3b6fd8"
+BTN = "#2a2f3a"
+
+
+class HostUI:
+    def __init__(self, on_stop: Callable[[], Any], on_view_only: Callable[[bool], None],
+                 timeout_s: int = 30, on_stop_recording: Callable[[], None] | None = None) -> None:
+        self.on_stop = on_stop
+        self.on_stop_recording = on_stop_recording
+        self.on_view_only = on_view_only
+        self.timeout_s = timeout_s
+        self.available = False
+        self.error: str | None = None
+        self._q: queue.Queue[tuple] = queue.Queue()
+        self._ready = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._tk: Any = None
+        self._root: Any = None
+        self._banner: Any = None
+        self._banner_text: Any = None
+        self._view_btn: Any = None
+        self._view_only = False
+        self._banner_dragged = False
+        self._rec: Any = None              # recording indicator window
+        self._rec_label: Any = None
+        self._rec_state: dict[str, Any] = {}
+
+    # ------------------------------------------------------------------ API
+    def start(self) -> bool:
+        self._thread = threading.Thread(target=self._run, name="screenlink-host-ui", daemon=True)
+        self._thread.start()
+        self._ready.wait(5.0)
+        return self.available
+
+    def ask(self, remote: str, role: str) -> Future[str]:
+        fut: Future[str] = Future()
+        if not self.available:
+            fut.set_result(DENY)
+        else:
+            self._q.put(("ask", remote, role, fut))
+        return fut
+
+    def update(self, sessions: list[dict[str, str]], view_only: bool) -> None:
+        if self.available:
+            self._q.put(("update", list(sessions), bool(view_only)))
+
+    def set_recording(self, status: dict[str, Any]) -> None:
+        """Show / update / hide the always-on-top 'Recording' indicator on the host screen."""
+        if self.available:
+            self._q.put(("rec", dict(status), time.monotonic()))
+
+    def stop(self) -> None:
+        if self.available:
+            self._q.put(("stop",))
+
+    # ------------------------------------------------------------------ Tk thread
+    def _run(self) -> None:
+        try:
+            import tkinter as tk
+            self._tk = tk
+            root = tk.Tk()
+            root.withdraw()
+            root.title("ScreenLink")
+            self._root = root
+            self.available = True
+        except Exception as e:  # no display / no tkinter
+            self.error = f"{type(e).__name__}: {e}"
+            self._ready.set()
+            return
+        self._ready.set()
+        root.after(50, self._poll)
+        try:
+            root.mainloop()
+        finally:
+            self.available = False
+
+    def _poll(self) -> None:
+        try:
+            while True:
+                item = self._q.get_nowait()
+                kind = item[0]
+                if kind == "ask":
+                    self._show_request(*item[1:])
+                elif kind == "update":
+                    self._update_banner(item[1], item[2])
+                elif kind == "rec":
+                    self._update_recording(item[1], item[2])
+                elif kind == "stop":
+                    self._root.quit()
+                    return
+        except queue.Empty:
+            pass
+        except Exception:
+            log.exception("host UI error")
+        self._root.after(50, self._poll)
+
+    # ------------------------------------------------------------------ recording indicator
+    def _update_recording(self, status: dict[str, Any], at: float) -> None:
+        tk = self._tk
+        self._rec_state = {**status, "_at": at}
+        if not status.get("recording"):
+            if self._rec is not None:
+                self._rec.destroy()
+                self._rec = self._rec_label = None
+            return
+        if self._rec is None:
+            w = tk.Toplevel(self._root, bg=RED, padx=2, pady=2)
+            w.overrideredirect(True)
+            w.attributes("-topmost", True)
+            inner = tk.Frame(w, bg=BG, padx=10, pady=5)
+            inner.pack()
+            tk.Label(inner, text="\u25cf", fg=RED, bg=BG, font=("Segoe UI", 11, "bold")).pack(side="left")
+            self._rec_label = tk.Label(inner, text="", fg=FG, bg=BG, font=("Segoe UI", 10, "bold"))
+            self._rec_label.pack(side="left", padx=(6, 10))
+            if self.on_stop_recording is not None:
+                tk.Button(inner, text="Stop recording", bg=RED, fg="white", activebackground=RED,
+                          activeforeground="white", relief="flat", bd=0, padx=10, pady=3,
+                          font=("Segoe UI", 9, "bold"), cursor="hand2",
+                          command=self.on_stop_recording).pack(side="left")
+            w.update_idletasks()
+            w.geometry(f"+{w.winfo_screenwidth() - w.winfo_reqwidth() - 16}+16")
+            if IS_WINDOWS:
+                self._no_activate(w)
+            self._rec = w
+            self._tick_recording()
+        self._render_recording()
+
+    def _render_recording(self) -> None:
+        st = self._rec_state
+        if self._rec_label is None:
+            return
+        el = float(st.get("elapsed", 0.0))
+        if not st.get("paused"):
+            el += time.monotonic() - st.get("_at", time.monotonic())
+        m, sec = divmod(int(el), 60)
+        h, m = divmod(m, 60)
+        clock = f"{h}:{m:02d}:{sec:02d}" if h else f"{m:02d}:{sec:02d}"
+        self._rec_label.config(text=f"{'Recording paused' if st.get('paused') else 'Recording your screen'}  {clock}")
+
+    def _tick_recording(self) -> None:
+        if self._rec is None:
+            return
+        self._render_recording()
+        self._root.after(500, self._tick_recording)
+
+    # ------------------------------------------------------------------ popup
+    def _show_request(self, remote: str, role: str, fut: Future[str]) -> None:
+        tk = self._tk
+        win = tk.Toplevel(self._root, bg=BG, padx=22, pady=18)
+        win.title("ScreenLink - connection request")
+        win.resizable(False, False)
+        win.attributes("-topmost", True)
+        done = {"v": False}
+
+        def finish(result: str) -> None:
+            if done["v"]:
+                return
+            done["v"] = True
+            if not fut.done():
+                fut.set_result(result)
+            win.destroy()
+
+        wants = "control this computer" if role == "controller" else "view your screen"
+        tk.Label(win, text="Connection request", bg=BG, fg=MUTED, font=("Segoe UI", 10)).pack(anchor="w")
+        tk.Label(win, text=f"{remote} wants to {wants}", bg=BG, fg=FG,
+                 font=("Segoe UI", 14, "bold"), wraplength=440, justify="left").pack(anchor="w", pady=(4, 2))
+        tk.Label(win, text="They will see everything on your screen" +
+                 (" and can use your mouse and keyboard." if role == "controller" else "."),
+                 bg=BG, fg=MUTED, font=("Segoe UI", 10), wraplength=440, justify="left").pack(anchor="w")
+        countdown = tk.Label(win, text="", bg=BG, fg=MUTED, font=("Segoe UI", 9))
+        countdown.pack(anchor="w", pady=(10, 0))
+
+        row = tk.Frame(win, bg=BG)
+        row.pack(fill="x", pady=(14, 0))
+
+        def button(text, color, result, key):
+            b = tk.Button(row, text=text, bg=color, fg="white", activebackground=color, activeforeground="white",
+                          relief="flat", bd=0, padx=14, pady=7, font=("Segoe UI", 10, "bold"),
+                          highlightthickness=2, highlightcolor="white", highlightbackground=BG,
+                          underline=text.lower().index(key), cursor="hand2", command=lambda: finish(result))
+            b.pack(side="right", padx=(8, 0))
+            win.bind(f"<Alt-{key}>", lambda e: finish(result))
+            return b
+
+        # keyboard: Alt+D / Esc / Enter deny, Alt+V view only, Alt+C (or Alt+A) allow
+        deny = button("Deny", RED, DENY, "d")
+        if role == "controller":
+            button("Allow view only", BLUE, VIEW, "v")
+            button("Allow control", GREEN, ALLOW, "c")
+        else:
+            button("Allow", GREEN, VIEW, "a")
+        win.protocol("WM_DELETE_WINDOW", lambda: finish(DENY))
+        win.bind("<Escape>", lambda e: finish(DENY))
+        win.bind("<Return>", lambda e: finish(DENY))  # safe default: Enter denies
+        deny.focus_set()
+
+        left = {"s": self.timeout_s}
+
+        def tick():
+            if done["v"]:
+                return
+            if left["s"] <= 0:
+                finish(DENY)
+                return
+            countdown.config(text=f"Automatically denied in {left['s']} s")
+            left["s"] -= 1
+            win.after(1000, tick)
+
+        tick()
+        win.update_idletasks()
+        w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+        x = (win.winfo_screenwidth() - w) // 2
+        y = (win.winfo_screenheight() - h) // 3
+        win.geometry(f"+{x}+{y}")
+        win.lift()
+        win.focus_force()
+        win.bell()
+
+    # ------------------------------------------------------------------ banner
+    def _make_banner(self) -> None:
+        tk = self._tk
+        b = tk.Toplevel(self._root, bg=RED, padx=2, pady=2)
+        b.overrideredirect(True)
+        b.attributes("-topmost", True)
+        try:
+            b.attributes("-alpha", 0.94)
+        except Exception:
+            pass
+        inner = tk.Frame(b, bg=BG, padx=12, pady=6)
+        inner.pack()
+        dot = tk.Label(inner, text="●", bg=BG, fg=RED, font=("Segoe UI", 12))
+        dot.pack(side="left")
+        self._banner_text = tk.Label(inner, text="", bg=BG, fg=FG, font=("Segoe UI", 10, "bold"))
+        self._banner_text.pack(side="left", padx=(6, 14))
+        self._view_btn = tk.Button(inner, text="View only", bg=BTN, fg=FG, activebackground=BTN,
+                                   activeforeground=FG, relief="flat", bd=0, padx=10, pady=3,
+                                   font=("Segoe UI", 9), cursor="hand2",
+                                   command=lambda: self.on_view_only(not self._view_only))
+        self._view_btn.pack(side="left", padx=(0, 6))
+        tk.Button(inner, text="Stop sharing", bg=RED, fg="white", activebackground=RED, activeforeground="white",
+                  relief="flat", bd=0, padx=10, pady=3, font=("Segoe UI", 9, "bold"), cursor="hand2",
+                  command=self.on_stop).pack(side="left")
+
+        # drag to move
+        drag = {"x": 0, "y": 0}
+
+        def start(e):
+            drag["x"], drag["y"] = e.x_root - b.winfo_x(), e.y_root - b.winfo_y()
+
+        def move(e):
+            self._banner_dragged = True
+            b.geometry(f"+{e.x_root - drag['x']}+{e.y_root - drag['y']}")
+
+        for w in (inner, dot, self._banner_text):
+            w.bind("<ButtonPress-1>", start)
+            w.bind("<B1-Motion>", move)
+
+        self._banner_dragged = False
+        if IS_WINDOWS:
+            self._no_activate(b)
+        self._banner = b
+
+    @staticmethod
+    def _no_activate(win) -> None:
+        """WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW: never take focus, not in Alt+Tab / window list."""
+        try:
+            import ctypes
+            u = ctypes.windll.user32
+            hwnd = u.GetParent(win.winfo_id()) or win.winfo_id()
+            GWL_EXSTYLE = -20
+            style = u.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            u.SetWindowLongW(hwnd, GWL_EXSTYLE, style | 0x08000000 | 0x00000080)
+        except Exception:
+            pass
+
+    def _update_banner(self, sessions: list[dict[str, str]], view_only: bool) -> None:
+        self._view_only = view_only
+        if not sessions:
+            if self._banner is not None:
+                self._banner.withdraw()
+            return
+        if self._banner is None:
+            self._make_banner()
+        people = ", ".join(f"{s['remote']} ({'control' if s['role'] == 'controller' and not view_only else 'view'})"
+                           for s in sessions[:3])
+        if len(sessions) > 3:
+            people += f" +{len(sessions) - 3} more"
+        self._banner_text.config(text=f"Sharing your screen with {people}")
+        self._view_btn.config(text="Allow control" if view_only else "View only")
+        self._banner.deiconify()
+        self._banner.attributes("-topmost", True)
+        self._banner.update_idletasks()
+        if not self._banner_dragged:  # keep it top-centre as the text changes width
+            b = self._banner
+            b.geometry(f"+{(b.winfo_screenwidth() - b.winfo_reqwidth()) // 2}+8")

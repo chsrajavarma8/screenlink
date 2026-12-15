@@ -1,0 +1,442 @@
+"""Command line interface.
+
+    python -m screenlink serve   [options]      run the host (default command)
+    python -m screenlink monitors               list monitors
+    python -m screenlink windows                list windows
+    python -m screenlink bench-local            capture+encode benchmark, 30 vs 60 FPS (no network)
+    python -m screenlink bench  --url ... --token ...   end-to-end benchmark against a running host
+    python -m screenlink client --url ... --token ...   minimal Python test client
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import socket
+import sys
+import time
+from typing import Any
+
+from . import __version__
+from .config import PRESETS, is_loopback, load_config
+
+
+def _lan_ip() -> str | None:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))  # no packet is sent; just picks the outbound interface
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
+def _is_private_lan(ip: str) -> bool:
+    """192.168/16, 10/8, 172.16/12 -- excludes loopback, link-local and 100.64/10 (CGNAT/VPN)."""
+    import ipaddress
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return a.version == 4 and a.is_private and not (a.is_loopback or a.is_link_local
+                                                    or a in ipaddress.ip_network("100.64.0.0/10"))
+
+
+def _lan_ips() -> list[str]:
+    """Private IPv4 addresses of this machine, the one used for outbound traffic first."""
+    found: list[str] = []
+    primary = _lan_ip()
+    if primary and _is_private_lan(primary):
+        found.append(primary)
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = str(info[4][0])
+            if _is_private_lan(ip) and ip not in found:
+                found.append(ip)
+    except OSError:
+        pass
+    return found
+
+
+def _windows_network_category() -> str | None:
+    """'Private' / 'Public' / 'DomainAuthenticated' for the active network (Windows only)."""
+    import subprocess
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                              "(Get-NetConnectionProfile | Select-Object -First 1).NetworkCategory"],
+                             capture_output=True, text=True, timeout=8).stdout.strip()
+        return out or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _add_windows_firewall_rule(port: int) -> str:
+    """Allow inbound TCP ``port`` on *Private* networks only. Needs an Administrator terminal."""
+    import subprocess
+    name = f"ScreenLink {port}"
+    try:
+        exists = subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", f"name={name}"],
+                                capture_output=True, text=True, timeout=8)
+        if exists.returncode == 0 and name in exists.stdout:
+            return f"firewall rule '{name}' already exists"
+        r = subprocess.run(["netsh", "advfirewall", "firewall", "add", "rule", f"name={name}", "dir=in",
+                            "action=allow", "protocol=TCP", f"localport={port}", "profile=private"],
+                           capture_output=True, text=True, timeout=8)
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"could not run netsh: {e}"
+    if r.returncode == 0:
+        return f"added firewall rule '{name}' (TCP {port}, Private networks only)"
+    return ("could not add the firewall rule -- run the terminal as Administrator, "
+            "or click 'Allow' (Private networks) when Windows asks")
+
+
+def _print_share_box(scheme: str, port: int, auth, cfg, host, add_firewall_rule: bool) -> None:
+    from .platform_utils import IS_WINDOWS
+    ips = _lan_ips()
+    bar = "#" * 72
+    out = [bar, "  SHARE WITH A FRIEND ON THE SAME WI-FI", bar]
+    if not ips:
+        out.append("  ! No Wi-Fi/LAN address found. Are you connected to a network?")
+    else:
+        out.append("  Send your friend these two things:")
+        out.append(f"    1. Open in Chrome or Edge:  {scheme}://{ips[0]}:{port}/")
+        for other in ips[1:]:
+            out.append(f"       (if that doesn't load, try {scheme}://{other}:{port}/)")
+        if auth.pairing_code:
+            out.append(f"    2. Pairing code:            {auth.pairing_code}   "
+                       f"(single use, valid {cfg.server.pairing_ttl_s // 60} min; a new one prints automatically)")
+        elif auth.enabled:
+            out.append(f"    2. Access token:            {auth.token}")
+        out.append("  They don't need to install anything.")
+        if cfg.control.require_approval:
+            out.append("  When they connect, a popup on THIS laptop asks you to Allow or Deny.")
+    out.append("")
+    if IS_WINDOWS:
+        if add_firewall_rule:
+            out.append("  Firewall: " + _add_windows_firewall_rule(port))
+        else:
+            out.append("  Firewall: if Windows asks, click 'Allow' and tick Private networks ONLY.")
+            out.append("            (or restart as Administrator with --add-firewall-rule)")
+        cat = _windows_network_category()
+        if cat == "Public":
+            out.append("  ! This Wi-Fi is set to 'Public', which blocks your friend. If it's your home")
+            out.append("    network: Settings > Network & internet > Wi-Fi > (your network) > Private.")
+    out.append("  Only share on networks you trust -- traffic on plain http is not encrypted.")
+    if cfg.control.panic_hotkey:
+        out.append(f"  STOP everything instantly: {cfg.control.panic_hotkey.upper()}   |   end sharing: Ctrl+C")
+    if not host.safety.control_allowed:
+        out.append("  Your friend can WATCH only (view-only). Toggle control with the View-only button.")
+    out.append(bar)
+    print("\n".join(out), flush=True)
+
+
+def _serve_overrides(a: argparse.Namespace) -> dict[str, Any]:
+    o: dict[str, Any] = {"stream": {}, "server": {}, "control": {}, "files": {}}
+    s, sv, c = o["stream"], o["server"], o["control"]
+    if a.preset:
+        s["preset"] = a.preset
+    for k in ("fps", "monitor", "scale", "quality", "format", "width", "height"):
+        v = getattr(a, k)
+        if v is not None:
+            s[k] = v
+    if a.region:
+        s["region"] = [int(v) for v in a.region.split(",")]
+    if a.capture_backend:
+        s["capture_backend"] = a.capture_backend
+    if a.synthetic:
+        s["capture_backend"] = "synthetic"
+    if a.no_change_detect:
+        s["change_detect"] = False
+    if a.no_auto_quality:
+        s["auto_quality"] = False
+    if a.host:
+        sv["host"] = a.host
+    if a.port:
+        sv["port"] = a.port
+    if a.token:
+        sv["token"] = a.token
+    if a.no_auth:
+        sv["auth"] = False
+    if a.no_pairing:
+        sv["pairing"] = False
+    if a.allow_insecure_lan:
+        sv["allow_insecure_lan"] = True
+    if a.tls_cert:
+        sv["tls_cert"], sv["tls_key"] = a.tls_cert, a.tls_key
+    if a.view_only:
+        c["view_only"] = True
+    if a.no_input:
+        c["input_enabled"] = False
+    if a.panic_hotkey is not None:
+        c["panic_hotkey"] = a.panic_hotkey
+    if a.panic_action:
+        c["panic_action"] = a.panic_action
+    if a.clipboard_sync:
+        c["clipboard_sync"] = True
+    if a.no_approval:
+        c["require_approval"] = False
+    if a.banner:
+        c["host_banner"] = True
+    if a.no_files:
+        o["files"]["enabled"] = False
+    if a.files_root:
+        o["files"]["root"] = a.files_root
+    if a.log_level:
+        o["log_level"] = a.log_level
+    return {k: v for k, v in o.items() if v != {}}
+
+
+def cmd_serve(a: argparse.Namespace) -> int:
+    try:
+        cfg = load_config(a.config, _serve_overrides(a))
+    except ValueError as e:
+        print(f"configuration error: {e}", file=sys.stderr)
+        return 2
+    logging.basicConfig(level=getattr(logging, cfg.log_level.upper(), logging.INFO),
+                        format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    from aiohttp import web
+    from .host import Host
+    from .platform_utils import platform_warnings
+    from .transport.auth import Authenticator
+    from .transport.server import Server, ssl_context
+
+    sv = cfg.server
+    auth = Authenticator(sv.auth, sv.token, sv.pairing, sv.pairing_ttl_s)
+    host = Host(cfg)
+    server = Server(host, auth)
+    scheme = "https" if sv.tls_cert else "http"
+    bar = "=" * 72
+    lines = [bar, f" ScreenLink {__version__}  |  {cfg.stream.fps:g} FPS  |  preset {cfg.stream.preset or 'custom'}"
+                  f"  |  {cfg.stream.format} q{cfg.stream.quality} x{cfg.stream.scale}"]
+    shown_host = "127.0.0.1" if sv.host in ("0.0.0.0", "::", "") else sv.host
+    frag = f"#token={auth.token}" if sv.auth else ""
+    lines.append(f" Local:   {scheme}://{shown_host}:{sv.port}/{frag}")
+    if not is_loopback(sv.host):
+        ip = _lan_ip() if sv.host in ("0.0.0.0", "::", "") else sv.host
+        if ip:
+            lines.append(f" LAN:     {scheme}://{ip}:{sv.port}/")
+    if sv.auth:
+        lines.append(f" Token:   {auth.token}")
+        if auth.pairing_code:
+            lines.append(f" Pairing code (single use, {sv.pairing_ttl_s // 60} min): {auth.pairing_code}")
+    else:
+        lines.append(" AUTH DISABLED -- anyone who can reach this port controls this computer")
+    if host._hotkey:
+        lines.append(f" PANIC hotkey: {cfg.control.panic_hotkey}  (action: {cfg.control.panic_action})")
+    lines.append(f" Input: {host.input.name}{'  [VIEW-ONLY]' if not host.safety.control_allowed else ''}"
+                 f"   Windows: {host.wm.name}   Transfers: {cfg.files_root if cfg.files.enabled else 'disabled'}")
+    if not is_loopback(sv.host):
+        lines.append(" WARNING: bound to a non-loopback address -- reachable from your network.")
+        if not sv.tls_cert:
+            lines.append("          Traffic (screen + keystrokes) is NOT encrypted. Use --tls-cert/--tls-key,")
+            lines.append("          an SSH tunnel or a VPN on untrusted networks.")
+    for w in platform_warnings():
+        lines.append(" NOTE: " + w)
+    lines.append(bar)
+    print("\n".join(lines), flush=True)
+    share = getattr(a, "share", False)
+    if share:
+        _print_share_box(scheme, sv.port, auth, cfg, host, getattr(a, "add_firewall_rule", False))
+
+    def new_code(code: str) -> None:
+        print(f"[screenlink] New pairing code for the next person: {code}  "
+              f"(single use, valid {sv.pairing_ttl_s // 60} min)", flush=True)
+    auth.on_new_code = new_code
+
+    async def renew_pairing_codes() -> None:
+        """Keep exactly one valid code available: once a code is used or expires,
+        print a fresh one, so sharing never needs a restart."""
+        while True:
+            await asyncio.sleep(2)
+            if auth.pairing_enabled and auth.pairing_code is None:
+                auth.new_pairing_code()
+
+    async def main() -> None:
+        runner = web.AppRunner(server.app, access_log=None)
+        await runner.setup()
+        site = web.TCPSite(runner, sv.host, sv.port, ssl_context=ssl_context(sv.tls_cert, sv.tls_key))
+        try:
+            await site.start()
+        except OSError as e:
+            await runner.cleanup()
+            raise SystemExit(f"cannot listen on {sv.host}:{sv.port}: {e}\n"
+                             f"Is ScreenLink already running? Try another port with --port.") from None
+        renewer = asyncio.get_running_loop().create_task(renew_pairing_codes())
+        try:
+            while True:
+                await asyncio.sleep(3600)
+        finally:
+            renewer.cancel()
+            await runner.cleanup()
+
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        print("\n[screenlink] stopped")
+    return 0
+
+
+def cmd_monitors(a: argparse.Namespace) -> int:
+    from .capture.grabber import create_grabber
+    from .platform_utils import enable_dpi_awareness
+    enable_dpi_awareness()
+    g = create_grabber(a.capture_backend or "mss")
+    for i, m in enumerate(g.monitors()):
+        print(f"{i}: {m['width']}x{m['height']} at ({m['left']},{m['top']}){'  [all monitors]' if i == 0 else ''}")
+    g.close()
+    return 0
+
+
+def cmd_windows(a: argparse.Namespace) -> int:
+    from .control.windows_base import create_window_manager
+    wm = create_window_manager("auto")
+    for w in wm.list_windows():
+        flags = "".join(c for c, on in (("F", w.focused), ("M", w.maximized), ("_", w.minimized)) if on)
+        print(f"{w.id:>12}  {flags:3} mon{w.monitor or '?'} {w.width:>5}x{w.height:<5} @({w.x},{w.y})  "
+              f"[{w.process}] {w.title[:70]}")
+    return 0
+
+
+def cmd_bench_local(a: argparse.Namespace) -> int:
+    """Measure capture + scale + encode cost per frame and the max sustainable FPS
+    on this machine, for each requested preset/FPS (no network involved)."""
+    from .capture.grabber import SyntheticGrabber, create_grabber
+    from .capture.pacer import FramePacer
+    from .capture.pipeline import ClientEncoder
+    from .capture.telemetry import RollingStat
+    from .config import StreamConfig, apply_preset
+    from .platform_utils import enable_dpi_awareness
+    enable_dpi_awareness()
+    g = SyntheticGrabber() if a.synthetic else create_grabber(a.capture_backend or "auto")
+    rows = []
+    for preset in a.presets:
+        for fps in a.fps:
+            s = StreamConfig(monitor=a.monitor, fps=fps)
+            apply_preset(s, preset)
+            enc = ClientEncoder()
+            pacer = FramePacer(fps)
+            cap, en, sizes = RollingStat(10_000), RollingStat(10_000), RollingStat(10_000)
+            sent = unchanged = 0
+            t_end = time.perf_counter() + a.seconds
+            t_start = time.perf_counter()
+            while time.perf_counter() < t_end:
+                pacer.wait()
+                f = g.grab(s.monitor, s.region)
+                cap.add(f.capture_ms)
+                ef = enc.encode(f, s, s.quality, s.scale)
+                if ef is None:
+                    unchanged += 1
+                    continue
+                en.add(ef.encode_ms)
+                sizes.add(len(ef.payload))
+                sent += 1
+            dur = time.perf_counter() - t_start
+            budget = 1000.0 / fps
+            cost = cap.avg() + en.avg()
+            rows.append({
+                "preset": preset, "target_fps": fps,
+                "achieved_fps": round((sent + unchanged) / dur, 1),
+                "capture_ms_avg": round(cap.avg(), 2), "capture_ms_p95": round(cap.pct(95), 2),
+                "encode_ms_avg": round(en.avg(), 2), "encode_ms_p95": round(en.pct(95), 2),
+                "budget_ms": round(budget, 2), "headroom_pct": round(100 * (1 - cost / budget), 1),
+                "avg_kb": round(sizes.avg() / 1024, 1), "mbps_at_target": round(sizes.avg() * 8 * fps / 1e6, 2),
+                "unchanged_skipped": unchanged, "missed_ticks": pacer.missed_ticks,
+            })
+    g.close()
+    if a.json:
+        print(json.dumps(rows, indent=2))
+    else:
+        hdr = ("preset", "target_fps", "achieved_fps", "capture_ms_avg", "encode_ms_avg", "encode_ms_p95",
+               "budget_ms", "headroom_pct", "avg_kb", "mbps_at_target", "unchanged_skipped")
+        print("  ".join(f"{h:>14}" for h in hdr))
+        for r in rows:
+            print("  ".join(f"{r[h]!s:>14}" for h in hdr))
+        print("\nheadroom < 0 means this preset cannot sustain that FPS here; lower scale/quality "
+              "or use JPEG (see docs/TROUBLESHOOTING.md).")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="screenlink", description="Low-latency screen streaming + remote control")
+    p.add_argument("--version", action="version", version=f"screenlink {__version__}")
+    sub = p.add_subparsers(dest="cmd")
+
+    s = sub.add_parser("serve", help="run the host (default)")
+    _add_serve_args(s)
+    s.set_defaults(func=cmd_serve)
+
+    sh = sub.add_parser("share", help="share with a friend on the same Wi-Fi (LAN) -- prints what to send them")
+    _add_serve_args(sh)
+    sh.add_argument("--add-firewall-rule", action="store_true",
+                    help="Windows: add an inbound rule for the port on Private networks (needs Administrator)")
+    sh.set_defaults(func=cmd_serve, share=True, host="0.0.0.0")
+
+    m = sub.add_parser("monitors", help="list monitors")
+    m.add_argument("--capture-backend")
+    m.set_defaults(func=cmd_monitors)
+    w = sub.add_parser("windows", help="list windows")
+    w.set_defaults(func=cmd_windows)
+
+    b = sub.add_parser("bench-local", help="capture+encode benchmark (no network)")
+    b.add_argument("--fps", type=float, nargs="+", default=[30, 60])
+    b.add_argument("--presets", nargs="+", default=["ultra-low-latency", "balanced", "high-clarity"],
+                   choices=list(PRESETS))
+    b.add_argument("--seconds", type=float, default=5)
+    b.add_argument("--monitor", type=int, default=1)
+    b.add_argument("--capture-backend")
+    b.add_argument("--synthetic", action="store_true")
+    b.add_argument("--json", action="store_true")
+    b.set_defaults(func=cmd_bench_local)
+
+    from .client.py_client import add_client_parsers
+    add_client_parsers(sub)
+    return p
+
+
+def _add_serve_args(s: argparse.ArgumentParser) -> None:
+    s.add_argument("-c", "--config", help="YAML/JSON config file")
+    s.add_argument("--host", help="bind address (default 127.0.0.1; 0.0.0.0 for LAN)")
+    s.add_argument("--port", type=int)
+    s.add_argument("--fps", type=float, help="target FPS: 30, 60 or any cap 1..240")
+    s.add_argument("--preset", choices=list(PRESETS))
+    s.add_argument("--monitor", type=int, help="0=all monitors, 1..N")
+    s.add_argument("--region", help="crop: left,top,width,height (relative to monitor)")
+    s.add_argument("--scale", type=float, help="0.1..1.0 (1.0=100%%, 0.75, 0.5 ...)")
+    s.add_argument("--width", type=int)
+    s.add_argument("--height", type=int)
+    s.add_argument("--quality", type=int)
+    s.add_argument("--format", choices=["jpeg", "webp", "png"])
+    s.add_argument("--capture-backend", choices=["auto", "mss", "dxcam", "synthetic"])
+    s.add_argument("--synthetic", action="store_true", help="stream a synthetic test pattern")
+    s.add_argument("--no-change-detect", action="store_true")
+    s.add_argument("--no-auto-quality", action="store_true")
+    s.add_argument("--token", help="fixed access token (default: random each start)")
+    s.add_argument("--no-auth", action="store_true", help="disable auth (loopback only unless --allow-insecure-lan)")
+    s.add_argument("--no-pairing", action="store_true")
+    s.add_argument("--allow-insecure-lan", action="store_true")
+    s.add_argument("--tls-cert")
+    s.add_argument("--tls-key")
+    s.add_argument("--view-only", action="store_true", help="start with input locked (toggle in UI)")
+    s.add_argument("--no-input", action="store_true", help="hard-disable all input/window control")
+    s.add_argument("--panic-hotkey", help="host hotkey (default ctrl+alt+shift+q; '' to disable)")
+    s.add_argument("--panic-action", choices=["lock", "exit"])
+    s.add_argument("--clipboard-sync", action="store_true")
+    s.add_argument("--no-approval", action="store_true",
+                   help="don't show the Allow/Deny popup (anyone with the code/token connects immediately)")
+    s.add_argument("--banner", action="store_true",
+                   help="show an always-on-top 'Sharing your screen' bar while someone is connected")
+    s.add_argument("--no-files", action="store_true")
+    s.add_argument("--files-root")
+    s.add_argument("--log-level", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv or (argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--version")):
+        argv = ["serve", *argv]
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

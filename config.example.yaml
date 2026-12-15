@@ -1,0 +1,68 @@
+# ScreenLink configuration. Use with:  python -m screenlink serve -c config.example.yaml
+# Precedence: defaults < this file < SCREENLINK_* env vars < command-line flags.
+# Env example: SCREENLINK_STREAM__FPS=60  SCREENLINK_SERVER__HOST=0.0.0.0
+
+stream:
+  preset: balanced          # ultra-low-latency | balanced | high-clarity (sets the keys below)
+  fps: 60                   # 30, 60 or any cap 1..240 -- switchable live from the UI
+  monitor: 1                # 0 = all monitors stitched, 1..N = one monitor
+  # region: [0, 0, 1280, 720]   # optional crop [left, top, width, height] relative to the monitor
+  # scale: 0.75             # 1.0 / 0.75 / 0.5 ... ignored when width/height are set
+  # width: 1600             # custom output size (height follows aspect ratio if omitted)
+  # format: jpeg            # jpeg | webp | png
+  # quality: 72
+  change_detect: true       # skip identical frames, send only changed rectangles
+  keyframe_interval_s: 2.0  # full refresh at least this often
+  max_inflight: 2           # un-ACKed frames per client; 1 = lowest latency, 2-3 = higher FPS on jittery links
+  auto_quality: true        # lag guard: degrade quality/scale when over the frame budget
+  min_quality: 35
+  min_scale: 0.25
+  capture_backend: auto     # auto (dxcam on Windows if installed, else mss) | mss | dxcam | synthetic
+
+server:
+  host: 127.0.0.1           # 0.0.0.0 to allow LAN clients (prints a warning)
+  port: 8765
+  # token: change-me-to-a-long-random-string   # default: new random token every start
+  auth: true
+  pairing: true             # also print a one-time 6-digit code
+  pairing_ttl_s: 300
+  max_clients: 4
+  # tls_cert: cert.pem      # enable HTTPS/WSS (recommended on any network you don't fully trust)
+  # tls_key: key.pem
+  allowed_origins: []       # extra browser origins allowed to open the WebSocket
+
+control:
+  input_enabled: true       # false = hard view-only (no input/window control at all)
+  view_only: false          # start with input locked (toggle in UI)
+  input_backend: auto       # auto | windows | pynput | null
+  window_backend: auto      # auto | windows | linux | macos | null
+  panic_hotkey: ctrl+alt+shift+q
+  panic_action: lock        # lock = stop + lock until resumed on host | exit = kill the process
+  clipboard_sync: false
+  clipboard_direction: both # both | host_to_client | client_to_host
+  clipboard_max_bytes: 262144
+  max_text_len: 10000
+  require_approval: true    # show an Allow / Deny popup on this computer for every new remote connection
+  approve_local: true       # a browser on this same computer (127.0.0.1) skips the popup
+  approval_timeout_s: 30    # no answer within this time = denied
+  host_banner: false        # true = always-on-top "Sharing your screen with ..." bar with View only / Stop sharing
+
+files:
+  enabled: true
+  root: ~/ScreenLinkTransfers   # uploads/downloads are sandboxed to this folder
+  max_file_bytes: 209715200
+
+data:
+  dir: ~/.screenlink        # macros.json, layouts.json, snapshots/, recordings/
+
+log_level: INFO
+
+recording:
+  enabled: true
+  dir: ""                   # empty = <data dir>/recordings
+  default_quality: balanced # low (15 fps, 50 %) | balanced (30 fps, 50 %) | high (30 fps, 75 %) | ultra (60 fps, 100 %)
+  max_seconds: 3600         # longest single recording
+  min_free_mb: 500          # refuse to start (and stop) when the disk is this close to full
+  max_total_mb: 10240       # oldest recordings are deleted when the folder grows past this (0 = no limit)
+  retention_days: 30        # recordings older than this are deleted automatically (0 = keep forever)
+  indicator: true           # red "Recording your screen" sign on the host while recording

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<title>ScreenLink</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<svg class="hidden" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-exit" viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M11 7l-5 5 5 5M18 7l-5 5 5 5"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M13 7l5 5-5 5M6 7l5 5-5 5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+</svg>
+
+<!-- ============================== connect screen ============================== -->
+<div id="login" class="screen">
+  <form id="login-form" class="card">
+    <div class="logo"><span class="dot live"></span> ScreenLink</div>
+    <h1>Connect to a computer</h1>
+    <p class="muted">Enter the 6-digit pairing code shown on the other computer.</p>
+    <input id="login-token" type="text" inputmode="numeric" autocomplete="one-time-code"
+           placeholder="123456" aria-label="Pairing code or access token" autofocus>
+    <label class="check"><input id="login-viewer" type="checkbox"> Only watch (no mouse or keyboard)</label>
+    <button type="submit" id="login-btn" class="btn primary big">Connect</button>
+    <div id="login-status" class="status" role="status" aria-live="polite"></div>
+  </form>
+</div>
+
+<!-- ============================== remote screen ============================== -->
+<main id="stage">
+  <canvas id="screen" tabindex="0" aria-label="Remote screen"></canvas>
+  <div id="cursor"></div>
+  <pre id="hud" class="hidden"></pre>
+  <div id="banner" class="hidden"></div>
+</main>
+
+<!-- ============================== floating toolbar ============================== -->
+<div id="bar-handle" title="Show toolbar"><svg><use href="#i-chev"/></svg></div>
+<header id="bar" role="toolbar" aria-label="Remote controls">
+  <button class="chip rec-chip hidden" id="rec-chip" title="Recording: open recordings"><span class="dot rec"></span><span id="rec-chip-text">REC</span></button>
+  <div class="chip" id="status-chip"><span class="dot" id="status-dot"></span><span id="status-text">Offline</span></div>
+
+  <div class="seg ctl-only" role="group" aria-label="Frame rate">
+    <button data-fps="30">30</button><button data-fps="60">60</button>
+  </div>
+
+  <select id="quality" class="ctl-only" aria-label="Quality" title="Quality">
+    <option value="ultra-low-latency">Smooth</option>
+    <option value="balanced">Balanced</option>
+    <option value="high-clarity">Sharp</option>
+    <option value="" disabled>Custom</option>
+  </select>
+
+  <button id="btn-control" class="icon-btn on ctl-only" title="Mouse &amp; keyboard control (on)"><svg><use href="#i-mouse"/></svg><span class="lbl">Control</span></button>
+  <button id="btn-keys" class="icon-btn ctl-only" title="On-screen keyboard"><svg><use href="#i-keyboard"/></svg><span class="lbl">Keys</span></button>
+  <button id="btn-menu" class="icon-btn ctl-only" title="More tools" aria-haspopup="true"><svg><use href="#i-menu"/></svg><span class="lbl">More</span></button>
+  <button id="btn-fullscreen" class="icon-btn" title="Full screen"><svg><use href="#i-full"/></svg></button>
+  <span class="divider"></span>
+  <button id="btn-disconnect" class="icon-btn" title="Disconnect"><svg><use href="#i-exit"/></svg></button>
+  <button id="btn-panic" class="icon-btn danger" title="Emergency stop: ends the session and locks the host"><svg><use href="#i-stop"/></svg><span class="lbl">Stop</span></button>
+</header>
+
+<!-- on-screen keyboard (docked at the bottom) -->
+<section id="kbd" class="hidden" aria-label="On-screen keyboard">
+  <div class="kbd-head">
+    <div class="seg" role="tablist">
+      <button class="active" data-kbtab="keys">Keyboard</button>
+      <button data-kbtab="short">Shortcuts</button>
+      <button data-kbtab="text">Type text</button>
+    </div>
+    <span id="kbd-hint" class="muted small">Tap Ctrl / Shift / Alt / Win once to hold for the next key, twice to lock.</span>
+    <button id="kbd-close" class="icon-btn" title="Hide keyboard"><svg><use href="#i-close"/></svg></button>
+  </div>
+  <div class="kbd-body" data-kbpane="keys"><div id="kbd-keys"></div></div>
+  <div class="kbd-body hidden" data-kbpane="short">
+    <div class="grid" id="hotkeys"></div>
+    <div class="row"><input id="combo" placeholder="Any combo, e.g. ctrl+shift+t or win+r"><button id="combo-send" class="btn">Send</button></div>
+  </div>
+  <div class="kbd-body hidden" data-kbpane="text">
+    <textarea id="type-text" rows="3" placeholder="Text to type on the remote computer (any language, emoji)"></textarea>
+    <div class="row"><button id="type-send" class="btn primary">Type it</button><button id="release-all" class="btn ghost">Release stuck keys</button></div>
+  </div>
+</section>
+
+<!-- tools menu -->
+<div id="pop-menu" class="popover menu hidden" role="menu">
+  <button data-open="windows" role="menuitem">Windows &amp; desktops</button>
+  <button data-open="clipboard" role="menuitem">Clipboard</button>
+  <button data-open="files" role="menuitem">Send &amp; receive files</button>
+  <button data-open="macros" role="menuitem">Macros &amp; layouts</button>
+  <button data-open="display" role="menuitem">Display settings</button>
+  <hr>
+  <button id="m-snapshot" role="menuitem">Take screenshot</button>
+  <button data-open="recordings" role="menuitem">Recordings</button>
+  <button id="m-stats" role="menuitem">Show performance stats</button>
+  <button id="m-viewonly" role="menuitem">Lock remote input (view only)</button>
+</div>
+
+<!-- ============================== dialogs ============================== -->
+<div id="dialog-wrap" class="hidden">
+  <section id="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+    <header><h2 id="dlg-title"></h2><button id="dlg-close" class="icon-btn" title="Close"><svg><use href="#i-close"/></svg></button></header>
+
+    <div class="dlg" data-dlg="windows" data-title="Windows &amp; desktops">
+      <div class="row">
+        <input id="win-filter" placeholder="Search windows…">
+        <button id="win-refresh" class="btn">Refresh</button>
+      </div>
+      <div class="row muted small">
+        Desktop <button id="ws-left" class="btn ghost">◀</button><button id="ws-right" class="btn ghost">▶</button>
+        <span class="spacer"></span>
+        <select id="tile-mode"><option value="grid">Grid</option><option value="columns">Columns</option><option value="rows">Rows</option></select>
+        <button id="win-tile" class="btn">Tile selected</button>
+      </div>
+      <ul id="win-list" class="list"></ul>
+    </div>
+
+    <div class="dlg" data-dlg="clipboard" data-title="Clipboard">
+      <div class="row">
+        <label class="check"><input id="clip-sync" type="checkbox"> Sync automatically</label>
+        <select id="clip-dir"><option value="both">Both ways</option><option value="host_to_client">Remote → me</option><option value="client_to_host">Me → remote</option></select>
+      </div>
+      <textarea id="clip-text" rows="7" placeholder="Clipboard text"></textarea>
+      <div class="row">
+        <button id="clip-get" class="btn">Get remote clipboard</button>
+        <button id="clip-set" class="btn">Send this text</button>
+        <button id="clip-paste" class="btn primary">Send my clipboard</button>
+      </div>
+    </div>
+
+    <div class="dlg" data-dlg="files" data-title="Send &amp; receive files">
+      <label id="drop" class="drop">
+        <input id="file-input" type="file" multiple class="hidden">
+        <strong>Drop files here</strong> or click to choose — they are sent to the remote computer.
+      </label>
+      <progress id="file-progress" max="1" value="0" class="hidden"></progress>
+      <div id="file-status" class="muted small"></div>
+      <div class="row"><input id="file-path" placeholder="Folder (leave empty for the main folder)"><button id="file-refresh" class="btn">Open</button></div>
+      <ul id="file-list" class="list"></ul>
+    </div>
+
+    <div class="dlg" data-dlg="macros" data-title="Macros &amp; layouts">
+      <h3>Window layouts</h3>
+      <ul id="layout-list" class="list"></ul>
+      <div class="row"><input id="layout-name" placeholder="Name for current arrangement"><button id="layout-capture" class="btn">Save current</button></div>
+      <h3>Macros</h3>
+      <ul id="macro-list" class="list"></ul>
+      <div class="row"><input id="macro-name" placeholder="Macro name"><button id="macro-rec" class="btn">● Record</button></div>
+      <details><summary class="muted small">Create from JSON</summary>
+        <textarea id="macro-json" rows="5">[{"type":"input.hotkey","keys":"ctrl+s"},{"type":"wait","ms":300},{"type":"input.text","text":"done"}]</textarea>
+        <button id="macro-save" class="btn">Save macro</button>
+      </details>
+    </div>
+
+    <div class="dlg" data-dlg="recordings" data-title="Recordings">
+      <div class="rec-panel" id="rec-idle">
+        <div class="row">
+          <input id="rec-name" placeholder="Name (optional)" maxlength="80">
+          <select id="rec-quality" aria-label="Recording quality">
+            <option value="low">Low · 15 fps</option><option value="balanced" selected>Balanced · 30 fps</option>
+            <option value="high">High · 30 fps</option><option value="ultra">Ultra · 60 fps, full size</option>
+          </select>
+          <button id="rec-start" class="btn danger">● Start recording</button>
+        </div>
+        <p class="muted small">Saved on the remote computer. The person there sees a red “Recording” sign the whole time. No audio.
+          <button id="rec-local" class="linkish">Or record what you see to this device</button></p>
+      </div>
+      <div class="rec-panel hidden" id="rec-live">
+        <div class="row">
+          <span class="dot rec"></span><strong id="rec-timer">00:00</strong><span id="rec-live-name" class="muted"></span>
+          <span class="spacer"></span>
+          <button id="rec-pause" class="btn">Pause</button>
+          <button id="rec-stop" class="btn primary">Stop &amp; save</button>
+          <button id="rec-cancel" class="btn ghost">Discard</button>
+        </div>
+      </div>
+      <div id="rec-storage" class="storage muted small"></div>
+      <div class="row">
+        <input id="rec-search" placeholder="Search recordings…">
+        <select id="rec-sort" aria-label="Sort"><option value="newest">Newest</option><option value="oldest">Oldest</option>
+          <option value="longest">Longest</option><option value="largest">Largest</option><option value="name">Name</option></select>
+      </div>
+      <ul id="rec-list" class="list"></ul>
+    </div>
+
+    <div class="dlg" data-dlg="display" data-title="Display settings">
+      <div class="form">
+        <label>Frame rate <span><input id="fps-custom" type="number" min="1" max="240" step="1"> fps</span></label>
+        <label>Resolution
+          <select id="scale">
+            <option value="1">100 %</option><option value="0.75">75 %</option><option value="0.5">50 % (fastest)</option>
+            <option value="0.3333333333333333">33 %</option><option value="0.25">25 %</option><option value="custom">Custom size…</option>
+          </select>
+        </label>
+        <label id="res-row" class="hidden">Custom size <span><input id="res-w" type="number" min="16" placeholder="width"> × <input id="res-h" type="number" min="16" placeholder="height"></span></label>
+        <label>Image quality <span><input id="q-range" type="range" min="10" max="100"> <b id="q-val"></b></span></label>
+        <label>Format <select id="format"><option value="jpeg">JPEG (fast)</option><option value="webp">WebP (smaller, slower)</option><option value="png">PNG (lossless)</option></select></label>
+        <label>Screen <select id="monitor"></select></label>
+        <label class="check"><input id="change-detect" type="checkbox"> Send only changed areas</label>
+        <label class="check"><input id="auto-quality" type="checkbox"> Lower quality automatically when lagging</label>
+        <label class="check"><input id="relative" type="checkbox"> Relative mouse (games / 3D apps — Esc to release)</label>
+        <label class="check"><input id="show-cursor" type="checkbox" checked> Show remote cursor</label>
+      </div>
+      <div class="row"><button id="btn-pause" class="btn">Pause stream</button><button id="btn-keyframe" class="btn ghost">Refresh image</button></div>
+    </div>
+  </section>
+</div>
+
+<!-- recording player -->
+<div id="player" class="hidden" role="dialog" aria-modal="true" aria-label="Recording player">
+  <header class="player-head">
+    <strong id="pl-title"></strong><span id="pl-meta" class="muted small"></span>
+    <span class="spacer"></span>
+    <button id="pl-download" class="icon-btn" title="Download"><svg><use href="#i-down"/></svg><span class="lbl">Download</span></button>
+    <button id="pl-close" class="icon-btn" title="Close (Esc)"><svg><use href="#i-close"/></svg></button>
+  </header>
+  <div id="pl-stage"><canvas id="pl-canvas"></canvas><div id="pl-loading" class="muted">Loading…</div></div>
+  <footer class="player-bar">
+    <button id="pl-play" class="icon-btn" title="Play / pause (Space)"><svg><use href="#i-play"/></svg></button>
+    <button id="pl-back" class="icon-btn" title="Back 5 s (←)"><svg><use href="#i-back"/></svg></button>
+    <button id="pl-fwd" class="icon-btn" title="Forward 5 s (→)"><svg><use href="#i-fwd"/></svg></button>
+    <span id="pl-time" class="time">0:00 / 0:00</span>
+    <input id="pl-seek" type="range" min="0" max="1000" value="0" aria-label="Timeline">
+    <select id="pl-speed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option>
+      <option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option></select>
+    <button id="pl-full" class="icon-btn" title="Full screen (F)"><svg><use href="#i-full"/></svg></button>
+  </footer>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

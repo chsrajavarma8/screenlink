@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/chsrajavarma8/screenlink/security/advisories/new
+    about: Please don't report security problems in public issues.
+  - name: Troubleshooting guide
+    url: https://github.com/chsrajavarma8/screenlink/blob/main/docs/TROUBLESHOOTING.md
+    about: Lag, black screen, wrong click position, firewall, macOS permissions.

@@ -1,0 +1,51 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! **Security problems:** please use private reporting instead (see SECURITY.md).
+        **Remove tokens and pairing codes** from anything you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `python -m screenlink share`
+        2. Connect from Chrome on another laptop
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ScreenLink version
+      description: Output of `python -m screenlink --version`
+    validations:
+      required: true
+  - type: dropdown
+    id: host_os
+    attributes:
+      label: Host OS (the computer being shared)
+      options: [Windows 11, Windows 10, macOS, Linux (X11), Linux (Wayland), Other]
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Viewer browser and OS
+      placeholder: Chrome 131 on Android 15
+  - type: textarea
+    id: logs
+    attributes:
+      label: Terminal log
+      description: The lines around the problem (tokens removed). Starting with `--log-level DEBUG` helps.
+      render: text

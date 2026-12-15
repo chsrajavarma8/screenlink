@@ -1,0 +1,92 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "screenlink"
+version = "1.1.0"
+description = "Self-hosted, low-latency remote desktop: 30/60 FPS screen sharing, remote mouse/keyboard and window control, recordings, in any browser"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "chsrajavarma8 and ScreenLink contributors" }]
+keywords = ["remote-desktop", "screen-sharing", "vnc-alternative", "screen-recording", "aiohttp", "self-hosted"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Web Environment",
+  "Intended Audience :: End Users/Desktop",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: System :: Networking",
+  "Topic :: Multimedia :: Video :: Capture",
+]
+dependencies = [
+  "mss>=9.0",
+  "Pillow>=10.0",
+  "numpy>=1.24",
+  "aiohttp>=3.9",
+  "pynput>=1.7",
+  "PyYAML>=6.0",
+]
+
+[project.optional-dependencies]
+fast = [
+  "opencv-python-headless>=4.8",
+  "dxcam>=0.0.5; sys_platform == 'win32'",
+]
+macos = ["pyobjc-framework-Cocoa>=9.0; sys_platform == 'darwin'"]
+dev = ["pytest>=7.4", "ruff>=0.6", "mypy>=1.10", "types-PyYAML", "pip-audit>=2.7", "build>=1.2"]
+
+[project.urls]
+Homepage = "https://github.com/chsrajavarma8/screenlink"
+Documentation = "https://github.com/chsrajavarma8/screenlink#readme"
+Issues = "https://github.com/chsrajavarma8/screenlink/issues"
+Changelog = "https://github.com/chsrajavarma8/screenlink/blob/main/CHANGELOG.md"
+Security = "https://github.com/chsrajavarma8/screenlink/security/policy"
+
+[project.scripts]
+screenlink = "screenlink.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["screenlink*"]
+
+[tool.setuptools.package-data]
+"screenlink.client" = ["web/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+markers = ["e2e: drives a real Chrome/Chromium browser (skipped when none is installed)"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = [".venv", "build", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "SIM", "S", "RUF"]
+ignore = [
+  "S603", "S607",   # subprocess with fixed argument lists (netsh, powershell, xclip, ffmpeg) is intended
+  "S110", "S112",   # deliberate best-effort cleanup paths are commented where they occur
+  "SIM105",         # try/except/pass reads clearer than contextlib.suppress in hot paths
+  "RUF001", "RUF002", "RUF003",  # UI strings intentionally use typographic characters
+  "UP035",          # typing.Dict/List imports kept for readability with Python 3.10
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S104", "S105", "S106", "S108", "B017"]
+"tests/test_web_e2e.py" = ["E501"]     # embedded JavaScript snippets
+"screenlink/cli.py" = ["S104"]          # `share` deliberately binds 0.0.0.0 (LAN), with auth + approval
+"screenlink/config.py" = ["S104"]
+"screenlink/control/windows_macos.py" = ["E501"]   # embedded AppleScript
+"screenlink/transport/server.py" = ["S104"]
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
+warn_unused_ignores = false   # optional deps (cv2, pyobjc) differ per platform
+files = ["screenlink"]

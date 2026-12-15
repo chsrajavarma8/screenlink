@@ -1,0 +1,333 @@
+"""aiohttp server: web UI, WebSocket stream/control endpoint and a small REST API.
+
+Endpoints
+---------
+GET  /                      web client (static)
+GET  /ws                    WebSocket. First message must be {"type":"auth","token":...} within 5 s
+GET  /api/health            {"ok", "auth", "pairing", "panicked"}               (no auth)
+POST /api/pair              {"code": "123456"} -> {"token": ...}                (rate-limited)
+POST /api/panic             kill switch (token required, except from loopback)
+POST /api/resume            clear panic (loopback + token only)
+GET  /api/metrics           host + per-session telemetry                        (token)
+GET  /api/snapshot          fresh PNG screenshot                                (token)
+GET  /api/snapshots/{name}  a saved snapshot                                    (token)
+GET  /api/files/download    ?path=... direct file download from transfer root   (token)
+
+HTTP API auth: ``Authorization: Bearer <token>``.
+"""
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import json
+import logging
+import re
+import ssl
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+from aiohttp import WSMsgType, web
+
+from ..capture.recorder import RecordingError
+from ..control.commands import CommandError, validate
+from ..control.files import TransferError
+from .auth import Authenticator
+from .session import Session
+
+log = logging.getLogger(__name__)
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "client" / "web"
+AUTH_TIMEOUT_S = 5.0
+
+SECURITY_HEADERS = {
+    "X-Frame-Options": "DENY",  # a remote-control UI must never be framed (click-jacking)
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": ("default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; "
+                                "connect-src 'self' ws: wss:; style-src 'self'; script-src 'self'; "
+                                "frame-ancestors 'none'"),
+}
+
+
+def _is_loopback(remote: str | None) -> bool:
+    try:
+        return ipaddress.ip_address((remote or "").split("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
+@web.middleware
+async def security_headers(request: web.Request, handler):
+    resp = await handler(request)
+    if not isinstance(resp, web.WebSocketResponse):
+        for k, v in SECURITY_HEADERS.items():
+            resp.headers.setdefault(k, v)
+    return resp
+
+
+class Server:
+    def __init__(self, host, auth: Authenticator) -> None:
+        self.host = host
+        self.auth = auth
+        self.cfg = host.cfg
+        # token -> [role, live connections]. REST access needs a live connection the host allowed.
+        self._live: dict[str, list[Any]] = {}
+        host.panic_hooks.append(self._revoke_all)
+        self._pending = 0
+        self.app = web.Application(middlewares=[security_headers], client_max_size=8 * 1024 * 1024)
+        r = self.app.router
+        r.add_get("/", self.index)
+        r.add_get("/ws", self.websocket)
+        r.add_get("/api/health", self.health)
+        r.add_post("/api/pair", self.pair)
+        r.add_post("/api/panic", self.api_panic)
+        r.add_post("/api/resume", self.api_resume)
+        r.add_get("/api/metrics", self.api_metrics)
+        r.add_get("/api/snapshot", self.api_snapshot)
+        r.add_get("/api/snapshots/{name}", self.api_snapshot_file)
+        r.add_get("/api/files/download", self.api_download)
+        r.add_post("/api/logout", self.api_logout)
+        r.add_get("/api/recordings/{id}/{file}", self.api_recording_file)
+        if WEB_DIR.is_dir():
+            r.add_static("/static/", WEB_DIR, show_index=False)
+        self.app.on_startup.append(self._on_startup)
+        self.app.on_shutdown.append(self._on_shutdown)
+
+    async def _on_startup(self, app):
+        await self.host.start()
+
+    async def _on_shutdown(self, app):
+        for s in list(self.host.sessions):
+            await s.close(code=1001, reason="server shutting down")
+        await self.host.stop()
+
+    # ---- helpers ------------------------------------------------------
+    @staticmethod
+    def remote(request: web.Request) -> str:
+        return request.remote or "?"
+
+    def bearer(self, request: web.Request) -> str | None:
+        h = request.headers.get("Authorization", "")
+        if h.lower().startswith("bearer "):
+            return h[7:].strip()
+        return None
+
+    def require_auth(self, request: web.Request, control: bool = True) -> str:
+        """Valid token AND (master token, or a token with a live connection the host approved).
+        ``control=True`` additionally requires that connection to have control (not view-only):
+        snapshots, files and recordings are as sensitive as the mouse and keyboard.
+        Returns the token."""
+        tok = self.bearer(request)
+        if not self.auth.check(tok, self.remote(request)):
+            raise web.HTTPUnauthorized(text=json.dumps({"error": "unauthorized"}), content_type="application/json")
+        if not self.auth.enabled or self.auth.is_master(tok):
+            return tok or ""
+        live = self._live.get(tok or "")
+        if not live or live[1] <= 0:
+            raise web.HTTPForbidden(text=json.dumps({"error": "not approved by the host"}),
+                                    content_type="application/json")
+        if control and live[0] != "controller":
+            raise web.HTTPForbidden(text=json.dumps({"error": "view-only session"}), content_type="application/json")
+        return tok or ""
+
+    def _revoke_all(self) -> None:
+        """Panic: every pairing-issued token stops working; reconnecting needs a new code."""
+        self.auth.revoke_sessions()
+        self._live.clear()
+
+    def origin_ok(self, request: web.Request) -> bool:
+        """Block cross-site WebSocket hijacking: a browser page from another origin
+        must not be able to drive this host. Non-browser clients send no Origin."""
+        origin = request.headers.get("Origin")
+        if not origin:
+            return True
+        if origin in self.cfg.server.allowed_origins:
+            return True
+        o = urlparse(origin)
+        return bool(o.netloc) and o.netloc.lower() == request.host.lower()
+
+    # ---- pages ----------------------------------------------------------
+    async def index(self, request: web.Request):
+        f = WEB_DIR / "index.html"
+        if not f.exists():
+            raise web.HTTPNotFound(text="web client not installed")
+        return web.FileResponse(f)
+
+    async def health(self, request: web.Request):
+        return web.json_response({"ok": True, "auth": self.auth.enabled, "pairing": self.auth.pairing_enabled,
+                                  "panicked": self.host.safety.panicked})
+
+    async def pair(self, request: web.Request):
+        try:
+            body = await request.json()
+            code = str(body.get("code", ""))
+        except (ValueError, AttributeError):
+            raise web.HTTPBadRequest(text="expected JSON {code}") from None
+        if not re.fullmatch(r"\d{6}", code.strip()):
+            raise web.HTTPBadRequest(text="code must be 6 digits")
+        tok = self.auth.pair(code, self.remote(request))
+        if not tok:
+            await asyncio.sleep(0.5)  # slow down guessing
+            raise web.HTTPForbidden(text=json.dumps({"error": "invalid or expired pairing code"}),
+                                    content_type="application/json")
+        log.info("pairing succeeded from %s", self.remote(request))
+        return web.json_response({"token": tok})
+
+    # ---- WebSocket ------------------------------------------------------
+    async def websocket(self, request: web.Request):
+        remote = self.remote(request)
+        if not self.origin_ok(request):
+            log.warning("rejected WebSocket from foreign origin %s (%s)", request.headers.get("Origin"), remote)
+            raise web.HTTPForbidden(text="origin not allowed")
+        if self.host.safety.panicked:
+            raise web.HTTPServiceUnavailable(text="panic stop active; resume on the host")
+        if len(self.host.sessions) + self._pending >= self.cfg.server.max_clients:
+            raise web.HTTPServiceUnavailable(text="too many clients")
+        ws = web.WebSocketResponse(compress=False, heartbeat=15.0, max_msg_size=6 * 1024 * 1024)
+        await ws.prepare(request)
+        auth = await self._authenticate_ws(ws, remote)
+        if auth is None:
+            return ws
+        role, token = auth
+        # Hold the connection until the person at the host clicks Allow / Deny.
+        self._pending += 1
+        try:
+            if self.host.needs_approval(remote):
+                await ws.send_json({"type": "approval", "state": "pending",
+                                    "timeout_s": self.cfg.control.approval_timeout_s})
+            decision = await self.host.approve(remote, role)
+        finally:
+            self._pending -= 1
+        if ws.closed:
+            return ws
+        if decision == "deny" or self.host.safety.panicked:
+            await ws.close(code=4004, message=b"denied by host")
+            return ws
+        if decision == "view":
+            role = "viewer"
+        live = self._live.setdefault(token, [role, 0])
+        if live[1] == 0 or role == "controller":
+            live[0] = role
+        live[1] += 1
+        session = Session(self.host, ws, remote, controller=(role == "controller"))
+        hk = self.cfg.control.panic_hotkey
+        log.warning(">>> %s CONNECTED as %s (session %s)%s", remote, role, session.id,
+                    f" -- press {hk.upper()} to disconnect everyone" if hk else "")
+        try:
+            await session.run()
+        finally:
+            log.warning("<<< %s disconnected (session %s)", remote, session.id)
+            cur = self._live.get(token)
+            if cur is not None:
+                cur[1] -= 1
+                if cur[1] <= 0:
+                    self._live.pop(token, None)
+        return ws
+
+    async def _authenticate_ws(self, ws: web.WebSocketResponse, remote: str) -> tuple | None:
+        try:
+            msg = await ws.receive(timeout=AUTH_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            await ws.close(code=4000, message=b"auth timeout")
+            return None
+        if msg.type != WSMsgType.TEXT:
+            await ws.close(code=4000, message=b"expected auth message")
+            return None
+        try:
+            _, p = validate(json.loads(msg.data), allowed=("auth",))
+        except (ValueError, CommandError):
+            await ws.close(code=4000, message=b"expected auth message")
+            return None
+        if not self.auth.check(p["token"], remote):
+            log.warning("authentication failed from %s", remote)
+            await asyncio.sleep(0.3)
+            await ws.close(code=4003, message=b"authentication failed")
+            return None
+        return p["role"], p["token"]
+
+    # ---- REST -----------------------------------------------------------
+    async def api_logout(self, request: web.Request):
+        """Secure logout: the pairing token stops working immediately."""
+        tok = self.bearer(request)
+        revoked = self.auth.revoke(tok)
+        self._live.pop(tok or "", None)
+        return web.json_response({"logged_out": True, "revoked": revoked})
+
+    async def api_recording_file(self, request: web.Request):
+        self.require_auth(request)
+        rid, name = request.match_info["id"], request.match_info["file"]
+        files = {"video": ("video.mjpeg", "video/x-motion-jpeg"), "index": ("index.jsonl", "application/x-ndjson"),
+                 "export.mp4": ("export.mp4", "video/mp4"), "export.webm": ("export.webm", "video/webm")}
+        if name not in files:
+            raise web.HTTPNotFound()
+        try:
+            d = self.host.recordings.dir_for(rid)
+        except RecordingError:
+            raise web.HTTPNotFound() from None
+        fname, ctype = files[name]
+        p = d / fname
+        if not p.is_file():
+            raise web.HTTPNotFound()
+        headers = {"Content-Type": ctype, "Cache-Control": "private, no-store"}
+        if request.query.get("download"):
+            title = re.sub(r"[^\w.-]+", "_", self.host.recordings.meta(rid).get("name", rid))[:60] or rid
+            ext = {"video": ".mjpeg", "index": ".jsonl"}.get(name, "." + name.split(".")[-1])
+            headers["Content-Disposition"] = f'attachment; filename="{title}{ext}"'
+        return web.FileResponse(p, headers=headers)   # supports Range requests (seeking)
+
+    async def api_panic(self, request: web.Request):
+        if not _is_loopback(request.remote):
+            self.require_auth(request, control=False)
+        self.host.panic(f"HTTP {self.remote(request)}")
+        return web.json_response({"panicked": True})
+
+    async def api_resume(self, request: web.Request):
+        if not _is_loopback(request.remote):
+            raise web.HTTPForbidden(text="resume is only allowed from the host itself")
+        self.require_auth(request)
+        self.host.resume()
+        return web.json_response(self.host.safety.status())
+
+    async def api_metrics(self, request: web.Request):
+        self.require_auth(request, control=False)
+        return web.json_response({"host": self.host.host_metrics(),
+                                  "sessions": {s.id: s.metrics() for s in self.host.sessions},
+                                  "stream": self.host.stream_state()}, dumps=lambda o: json.dumps(o, default=str))
+
+    async def api_snapshot(self, request: web.Request):
+        self.require_auth(request)
+        try:
+            data = await self.host.execute("snapshot", {}, None)
+        except CommandError as e:
+            raise web.HTTPServiceUnavailable(text=str(e)) from None
+        return web.FileResponse(data["path"], headers={"Content-Type": "image/png"})
+
+    async def api_snapshot_file(self, request: web.Request):
+        self.require_auth(request)
+        name = request.match_info["name"]
+        if not re.fullmatch(r"snapshot-[\w.-]+\.png", name):
+            raise web.HTTPNotFound()
+        p = self.host.snap_dir / name
+        if not p.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(p, headers={"Content-Type": "image/png"})
+
+    async def api_download(self, request: web.Request):
+        self.require_auth(request)
+        if self.host.files is None:
+            raise web.HTTPForbidden(text="file transfer disabled")
+        try:
+            p = self.host.files.stat_download(request.query.get("path", ""))
+        except TransferError as e:
+            raise web.HTTPNotFound(text=str(e)) from None
+        return web.FileResponse(p, headers={"Content-Disposition": f'attachment; filename="{p.name}"'})
+
+
+def ssl_context(cert: str | None, key: str | None) -> ssl.SSLContext | None:
+    if not cert:
+        return None
+    ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    ctx.load_cert_chain(cert, key)
+    return ctx

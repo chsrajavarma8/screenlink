@@ -1,0 +1,61 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.1.0] - 2026-12-15
+
+### Security
+
+These fixes are listed in detail in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
+
+- View-only sessions can now only watch. File transfer, clipboard, recordings, macros, settings and the window list need control (H1).
+- REST endpoints need a live, host-approved connection. Screenshots, file downloads and recordings also need the controller role (H2, H3).
+- The emergency stop revokes every pairing token (H4). The new `POST /api/logout` endpoint revokes a single token, and **Disconnect** calls it (M1).
+- Recordings: disk-space guard, size cap, retention cleanup, and an always-visible **Recording your screen** sign on the host (M2).
+
+### Added
+
+- **Allow / Deny popup** on the host for every remote connection. You can allow control, allow view only, or deny; Alt+C, Alt+V and Esc work as shortcuts. No answer within 30 seconds denies.
+- **Recordings library**:
+  - four quality presets, pause/resume, discard, and a time limit;
+  - search, sort, rename and delete;
+  - storage usage display;
+  - crash recovery, and export to MP4 (ffmpeg) or WebM (OpenCV);
+  - a built-in **player** with timeline, speed control, ±5 s skip, full screen and download, streamed with HTTP Range requests.
+- **Record what I see to this device**: records in the browser (WebM) without involving the host.
+- **On-screen keyboard** with every key, sticky and lockable modifiers, auto-repeat and 28 one-tap shortcuts. Physical keys now work anywhere on the page.
+- `share` command and `share-lan.bat` for same-Wi-Fi sharing. They show the LAN address and a rotating pairing code, check the firewall profile, and offer `--add-firewall-rule`.
+- `.env` support with `.env.example`; a `recording:` config section; `--banner` and `--no-approval` flags.
+- Open-source project files: LICENSE (MIT), CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, PRIVACY, SUPPORT, ARCHITECTURE, threat model, audits, issue and PR templates, CI, CodeQL, secret scanning, and a GitHub Pages landing page.
+- A browser end-to-end test that drives real Chrome against a synthetic host.
+
+### Changed
+
+- A new full-screen web UI with no sidebar: a floating toolbar, with dialogs that open only when needed. It is responsive and keeps the toolbar at the bottom on phones.
+- The remote picture keeps a fixed size when the stream resolution adapts, so it no longer appears to zoom.
+- OpenCV scaling uses `INTER_LINEAR` (about 5 ms instead of 28 ms at 75 %), and the Pillow fallback uses BOX (19 ms instead of 29 ms). All presets sustain 60 FPS on the reference laptop.
+- The sharing banner is off by default (`--banner` turns it on).
+- Typed text is sent in paced batches, so apps like Windows 11 Notepad no longer drop characters.
+
+### Fixed
+
+- Dirty-rectangle patches were misaligned on the OpenCV path.
+- Same-machine connections briefly showed "Waiting for Allow".
+- All mypy errors and lint findings are resolved.
+
+## 1.0.0 - 2026-12-15 (not published separately)
+
+### Added
+
+- The first release:
+  - 30/60/custom FPS streaming with monotonic pacing, ACK flow control and stale-frame dropping;
+  - multi-monitor and region capture, change detection with dirty-rectangle patches, and a lag guard;
+  - full mouse and keyboard control;
+  - window management (focus, move, resize, snap, tile, workspaces), clipboard sync, file transfer, macros and layouts;
+  - snapshots and session recording, a telemetry HUD and benchmarks;
+  - token and pairing-code authentication, a panic hotkey, and view-only mode.
+
+[Unreleased]: https://github.com/chsrajavarma8/screenlink/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/chsrajavarma8/screenlink/releases/tag/v1.1.0
