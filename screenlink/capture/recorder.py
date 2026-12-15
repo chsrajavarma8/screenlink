@@ -479,13 +479,34 @@ class SessionRecorder:
 # Export to a normal video file
 # ---------------------------------------------------------------------------
 
+_webm_ok: bool | None = None
+
+
+def _opencv_can_write_webm() -> bool:
+    """True when this OpenCV build can really encode VP8 WebM (the macOS wheel, for one,
+    imports fine but has no VP8 writer). Probed once by writing a tiny file."""
+    global _webm_ok
+    if _webm_ok is None:
+        _webm_ok = False
+        try:
+            import tempfile
+
+            import cv2
+            import numpy as np
+            with tempfile.TemporaryDirectory() as d:
+                path = str(Path(d) / "probe.webm")
+                w = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"VP80"), 10, (32, 32))  # type: ignore[attr-defined]
+                if w.isOpened():
+                    w.write(np.zeros((32, 32, 3), np.uint8))
+                    w.release()
+                    _webm_ok = os.path.getsize(path) > 0
+        except Exception:
+            log.debug("OpenCV WebM probe failed", exc_info=True)
+    return _webm_ok
+
+
 def export_capabilities() -> dict[str, bool]:
-    try:
-        import cv2  # noqa: F401
-        has_cv2 = True
-    except Exception:
-        has_cv2 = False
-    return {"mp4": shutil.which("ffmpeg") is not None, "webm": has_cv2}
+    return {"mp4": shutil.which("ffmpeg") is not None, "webm": _opencv_can_write_webm()}
 
 
 def export_video(rec_dir: Path, progress: Callable[[float], None] | None = None) -> Path:
