@@ -329,9 +329,26 @@ def cmd_serve(a: argparse.Namespace) -> int:
                          auto_firewall=not getattr(a, "no_firewall_rule", False))
 
     def new_code(code: str) -> None:
-        print(f"[screenlink] New pairing code for the next person: {code}  "
-              f"(single use, valid {sv.pairing_ttl_s // 60} min)", flush=True)
+        print(f"\n[screenlink] >>> NEW PAIRING CODE: {code} <<<  (single use, valid {sv.pairing_ttl_s // 60} min;"
+              " older codes no longer work)", flush=True)
+        _set_console_title(f"ScreenLink - pairing code {code}")
     auth.on_new_code = new_code
+    if auth.pairing_code:
+        _set_console_title(f"ScreenLink - pairing code {auth.pairing_code}")
+
+    def announce_stop() -> None:
+        if host.cfg.control.panic_action == "exit":
+            return
+        print("\n[screenlink] EMERGENCY STOP: everyone was disconnected and nobody can connect, even with a "
+              "new code.\n[screenlink] To share again: click 'Resume sharing' in the popup, or press Enter in "
+              "this window.", flush=True)
+    host.panic_hooks.append(announce_stop)
+
+    def announce_resume() -> None:
+        print("[screenlink] Sharing resumed." + (" Use the new pairing code below." if auth.pairing_enabled else ""),
+              flush=True)
+    host.resume_hooks.insert(0, announce_resume)  # before the server prints the fresh code
+    _start_console_resume(host)
 
     async def renew_pairing_codes() -> None:
         """Keep exactly one valid code available: once a code is used or expires,
@@ -364,6 +381,41 @@ def cmd_serve(a: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         print("\n[screenlink] stopped")
     return 0
+
+
+def _set_console_title(title: str) -> None:
+    """Windows: show the current pairing code in the console window's title bar."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetConsoleTitleW(title)  # type: ignore[attr-defined]
+    except (AttributeError, OSError):
+        pass
+
+
+def _start_console_resume(host) -> None:
+    """Pressing Enter in the host's terminal ends an emergency stop."""
+    import threading
+    try:
+        interactive = sys.stdin is not None and sys.stdin.isatty()
+    except (AttributeError, ValueError):
+        interactive = False
+    if not interactive:
+        return
+
+    def loop() -> None:
+        while True:
+            try:
+                line = sys.stdin.readline()
+            except (OSError, ValueError):
+                return
+            if not line:
+                return
+            if host.safety.panicked:
+                host.resume("Enter in the host terminal")
+
+    threading.Thread(target=loop, name="screenlink-console-resume", daemon=True).start()
 
 
 def cmd_monitors(a: argparse.Namespace) -> int:

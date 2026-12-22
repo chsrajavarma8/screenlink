@@ -107,6 +107,7 @@
         r = await fetch("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ code: input }) });
       } catch (e) { throw new Error("Can't reach the computer. Are you on the same Wi-Fi?"); }
+      if (r.status === 503) throw new Error("Sharing was stopped on the other computer (emergency stop). Ask them to click “Resume sharing” there, then enter the new code.");
       if (!r.ok) throw new Error(r.status === 403 ? "Wrong or expired code — ask for the new one" : "Pairing failed (" + r.status + ")");
       input = (await r.json()).token;
     }
@@ -150,12 +151,17 @@
     }
     if (ev.code === 4001) {
       sessionStorage.removeItem("sl_token");
-      return showLogin("The session was stopped on the remote computer.", "error");
+      return showLogin("Sharing was stopped (emergency stop). To connect again, the other person clicks "
+        + "“Resume sharing” and gives you the new code.", "error");
     }
     if (S.manualClose) return showLogin("Disconnected.", "");
     if (!wasConnected) {
-      // never got in: don't loop silently
-      return showLogin("Couldn't connect. Check the code and that you're on the same network.", "error");
+      // never got in: say why if the host is in emergency stop, else don't loop silently
+      showLogin("Couldn't connect. Check the code and that you're on the same network.", "error");
+      fetch("/api/health").then((r) => r.json()).then((h) => {
+        if (h.panicked) showLogin("Sharing was stopped on the other computer (emergency stop). Ask them to click “Resume sharing” there, then enter the new code.", "error");
+      }).catch(() => {});
+      return;
     }
     banner("Connection lost — reconnecting…");
     setStatus("Reconnecting", "wait");
@@ -1260,7 +1266,7 @@
   }
   updateControlBtn();
   fetch("/api/health").then((r) => r.json()).then((h) => {
-    if (h.panicked) return showLogin("Remote access is locked on that computer right now.", "error");
+    if (h.panicked) return showLogin("Sharing was stopped on the other computer (emergency stop). Ask them to click “Resume sharing” there, then enter the new code.", "error");
     if (!h.auth) { S.token = "-"; connect(); }
     else if (S.token) connect();
   }).catch(() => showLogin("Can't reach the computer.", "error"));

@@ -247,6 +247,31 @@ def test_pairing_flow(cfg):
     run(t())
 
 
+def test_emergency_stop_keeps_code_then_resume_issues_a_working_new_code(cfg):
+    async def t():
+        async with Harness(cfg, pairing=True) as h:
+            resumed = []
+            h.host.resume_hooks.insert(0, lambda: resumed.append(True))
+            old = h.auth.pairing_code
+            h.host.panic("test")
+            await asyncio.sleep(0.1)
+            r = await h.client.post("/api/pair", json={"code": old})
+            assert r.status == 503                      # refused while stopped ...
+            assert h.auth.pairing_code == old           # ... without using up the code
+            h.host.resume("test")
+            assert resumed == [True] and not h.host.safety.panicked
+            new = h.auth.pairing_code
+            assert new is not None
+            r = await h.client.post("/api/pair", json={"code": new})
+            assert r.status == 200
+            ws = await h.ws(token=(await r.json())["token"])
+            await next_json(ws, "hello")
+            await ws.close()
+            h.host.resume("again")                      # resuming when not stopped does nothing
+            assert resumed == [True]
+    run(t())
+
+
 def test_window_layout_macro_clipboard_snapshot(cfg):
     async def t():
         async with Harness(cfg) as h:

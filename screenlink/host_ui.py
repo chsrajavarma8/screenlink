@@ -40,8 +40,11 @@ BTN = "#2a2f3a"
 
 class HostUI:
     def __init__(self, on_stop: Callable[[], Any], on_view_only: Callable[[bool], None],
-                 timeout_s: int = 30, on_stop_recording: Callable[[], None] | None = None) -> None:
+                 timeout_s: int = 30, on_stop_recording: Callable[[], None] | None = None,
+                 on_resume: Callable[[], None] | None = None) -> None:
         self.on_stop = on_stop
+        self.on_resume = on_resume
+        self._stopped: Any = None          # "sharing stopped -- Resume?" window
         self.on_stop_recording = on_stop_recording
         self.on_view_only = on_view_only
         self.timeout_s = timeout_s
@@ -85,6 +88,15 @@ class HostUI:
         if self.available:
             self._q.put(("rec", dict(status), time.monotonic()))
 
+    def show_stopped(self, source: str) -> None:
+        """After an emergency stop: tell the host person and offer 'Resume sharing'."""
+        if self.available:
+            self._q.put(("stopped", source))
+
+    def hide_stopped(self) -> None:
+        if self.available:
+            self._q.put(("resumed",))
+
     def stop(self) -> None:
         if self.available:
             self._q.put(("stop",))
@@ -121,6 +133,10 @@ class HostUI:
                     self._update_banner(item[1], item[2])
                 elif kind == "rec":
                     self._update_recording(item[1], item[2])
+                elif kind == "stopped":
+                    self._show_stopped(item[1])
+                elif kind == "resumed":
+                    self._close_stopped()
                 elif kind == "stop":
                     self._root.quit()
                     return
@@ -251,6 +267,49 @@ class HostUI:
         win.lift()
         win.focus_force()
         win.bell()
+
+    # ------------------------------------------------------------------ emergency stop
+    def _close_stopped(self) -> None:
+        if self._stopped is not None:
+            try:
+                self._stopped.destroy()
+            except Exception:
+                pass
+            self._stopped = None
+
+    def _show_stopped(self, source: str) -> None:
+        tk = self._tk
+        self._close_stopped()
+        win = tk.Toplevel(self._root, bg=BG, padx=22, pady=18)
+        self._stopped = win
+        win.title("ScreenLink - sharing stopped")
+        win.resizable(False, False)
+        win.attributes("-topmost", True)
+        tk.Label(win, text="Emergency stop", bg=BG, fg=RED, font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        tk.Label(win, text="Sharing is stopped", bg=BG, fg=FG,
+                 font=("Segoe UI", 14, "bold")).pack(anchor="w", pady=(4, 2))
+        tk.Label(win, text=f"Everyone was disconnected ({source}). Nobody can connect, even with a new code, "
+                 "until you resume.", bg=BG, fg=MUTED, font=("Segoe UI", 10), wraplength=440,
+                 justify="left").pack(anchor="w")
+        row = tk.Frame(win, bg=BG)
+        row.pack(fill="x", pady=(14, 0))
+
+        def resume() -> None:
+            self._close_stopped()
+            if self.on_resume:
+                self.on_resume()
+
+        tk.Button(row, text="Resume sharing", bg=GREEN, fg="white", activebackground=GREEN,
+                  activeforeground="white", relief="flat", bd=0, padx=14, pady=7, font=("Segoe UI", 10, "bold"),
+                  cursor="hand2", command=resume).pack(side="right", padx=(8, 0))
+        tk.Button(row, text="Keep stopped", bg=BTN, fg=FG, activebackground=BTN, activeforeground=FG,
+                  relief="flat", bd=0, padx=14, pady=7, font=("Segoe UI", 10),
+                  cursor="hand2", command=self._close_stopped).pack(side="right")
+        win.protocol("WM_DELETE_WINDOW", self._close_stopped)
+        win.update_idletasks()
+        w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+        win.geometry(f"+{(win.winfo_screenwidth() - w) // 2}+{(win.winfo_screenheight() - h) // 3}")
+        win.lift()
 
     # ------------------------------------------------------------------ banner
     def _make_banner(self) -> None:

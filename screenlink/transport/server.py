@@ -160,6 +160,7 @@ class Server:
         # token -> its approved live sessions. REST access needs a live connection the host allowed.
         self._live: dict[str, _Live] = {}
         host.panic_hooks.append(self._revoke_all)
+        host.resume_hooks.append(self._fresh_code_after_resume)
         # WebSockets that hold a client slot but are not a Session yet: waiting for the auth
         # message or for the host's Allow / Deny. They count against max_clients.
         self._pending = 0
@@ -248,6 +249,11 @@ class Server:
         self.auth.revoke_sessions()
         self._live.clear()
 
+    def _fresh_code_after_resume(self) -> None:
+        """After an emergency stop, sharing restarts with a new pairing code (shown on the host)."""
+        if self.auth.pairing_enabled:
+            self.auth.new_pairing_code()
+
     def origin_ok(self, request: web.Request) -> bool:
         """Block cross-site WebSocket hijacking: a browser page from another origin
         must not be able to drive this host. Non-browser clients send no Origin."""
@@ -278,6 +284,9 @@ class Server:
             raise web.HTTPBadRequest(text="expected JSON {code}") from None
         if not re.fullmatch(r"\d{6}", code.strip()):
             raise web.HTTPBadRequest(text="code must be 6 digits")
+        if self.host.safety.panicked:  # don't use up the code on a connection that would be refused
+            raise web.HTTPServiceUnavailable(text=json.dumps({"error": "sharing stopped; resume on the host"}),
+                                             content_type="application/json")
         tok = self.auth.pair(code, self.remote(request))
         if not tok:
             await asyncio.sleep(0.5)  # slow down guessing
@@ -408,7 +417,7 @@ class Server:
         if not self.is_direct_loopback(request):
             raise web.HTTPForbidden(text="resume is only allowed from the host itself")
         self.require_auth(request, live=False)  # after a panic no session is live
-        self.host.resume()
+        self.host.resume("HTTP /api/resume")
         return web.json_response(self.host.safety.status())
 
     async def api_metrics(self, request: web.Request):

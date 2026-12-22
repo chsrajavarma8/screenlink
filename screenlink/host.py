@@ -80,6 +80,7 @@ class Host:
         self.recorder.on_change = self._on_recording_change
         self._exports: dict[str, float] = {}       # recording id -> progress 0..1
         self.panic_hooks: list[Callable[[], None]] = []   # e.g. the server revokes tokens
+        self.resume_hooks: list[Callable[[], None]] = []  # e.g. a fresh pairing code is issued
         self.snap_dir = cfg.data_dir / "snapshots"
         self.sessions: set[Any] = set()
         self.loop: asyncio.AbstractEventLoop | None = None
@@ -130,7 +131,8 @@ class Host:
             from .host_ui import HostUI
             self.ui = HostUI(on_stop=lambda: self.panic("host banner 'Stop sharing'"),
                              on_view_only=self._ui_view_only, timeout_s=c.approval_timeout_s,
-                             on_stop_recording=self._ui_stop_recording)
+                             on_stop_recording=self._ui_stop_recording,
+                             on_resume=lambda: self.resume("host popup 'Resume sharing'"))
             if not self.ui.start():
                 log.warning("host UI unavailable (%s): %s", self.ui.error,
                             "ALL remote connections will be denied (use --no-approval to override)"
@@ -291,14 +293,26 @@ class Host:
         await self.recorder.stop()
         for s in list(self.sessions):
             await s.close(code=4001, reason=f"panic stop ({source})")
+        if self.ui is not None and self.cfg.control.panic_action != "exit":
+            self.ui.show_stopped(source)
         if self.cfg.control.panic_action == "exit":
             log.warning("panic_action=exit: terminating")
             await asyncio.sleep(0.2)
             os._exit(3)
 
-    def resume(self) -> None:
+    def resume(self, source: str = "host") -> None:
+        if not self.safety.panicked:
+            return
         self.safety.resume()
         self.capture.paused = self.paused
+        log.warning("sharing resumed by %s", source)
+        if self.ui is not None:
+            self.ui.hide_stopped()
+        for hook in list(self.resume_hooks):
+            try:
+                hook()
+            except Exception:
+                log.exception("resume hook failed")
 
     # ------------------------------------------------------------------
     # clipboard sync

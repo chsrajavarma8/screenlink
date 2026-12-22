@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- **New pairing codes didn't work after an emergency stop.** After **Stop** (or Ctrl+Alt+Shift+Q), the host refused every connection until it was resumed through a hidden local API. Now a **Sharing stopped** popup on the host offers **Resume sharing** (pressing Enter in the ScreenLink window works too), resuming issues a fresh pairing code, pairing while stopped no longer uses up the code, and the viewer explains why it can't connect.
+- New pairing codes stand out in the ScreenLink window, and its title bar always shows the current code.
+
 ### Changed
 
 - **Sharing works on Public Wi-Fi.** On Windows, `share` (and a double-clicked `ScreenLink.exe`) on a *Public* network asks once, with the normal Windows Yes/No prompt, to open its port for Private and Public networks (rule `ScreenLink-TCP-<port>`). `--add-firewall-rule` does the same on any network, and `--no-firewall-rule` leaves the firewall alone. The terminal no longer says Public networks block your friend; it explains the risk and warns if Windows blocks all incoming connections.
