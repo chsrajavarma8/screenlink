@@ -103,7 +103,7 @@ Open the printed `http://127.0.0.1:8765/#token=…` link. The token sits in the 
 ### Share with someone on the same Wi-Fi
 
 1. Run `python -m screenlink share`, or on Windows double-click **`share-lan.bat`**. Add `--view-only` if they should only watch, or `--fps 60` for smoother motion.
-2. If Windows Firewall asks, click **Allow** for **Private networks** only. To skip the prompt, run `share --add-firewall-rule` once from an Administrator terminal.
+2. Windows Firewall: on a *Public* network, ScreenLink asks once (a Windows **Yes / No** prompt) to open its port for Private and Public networks. If Windows shows its own firewall popup instead, click **Allow** with both boxes ticked. `share --add-firewall-rule` opens the port on any network; `--no-firewall-rule` never touches the firewall.
 3. The terminal shows exactly what to send:
    - the address, for example `http://192.168.1.20:8765/`;
    - a 6-digit **pairing code**: single use, valid for 5 minutes, renewed automatically.
@@ -114,7 +114,7 @@ Open the printed `http://127.0.0.1:8765/#token=…` link. The token sits in the 
 
 While connected, **Ctrl+Alt+Shift+Q** disconnects everyone and invalidates every code. **Ctrl+C** stops sharing.
 
-If Windows marks your Wi-Fi as *Public*, connections are blocked and the terminal warns you; switch it to *Private* for your home network. Plain `http` is not encrypted, so only share on networks you trust (or enable [TLS](#deployment)).
+Sharing works on *Public* and *Private* networks. On a Public network anyone on the same Wi-Fi can open the page, but they still need the pairing code **and** your click on **Allow**. Some public or guest Wi-Fi blocks devices from reaching each other; then use a phone hotspot. Plain `http` is not encrypted, so only share on networks you trust (or enable [TLS](#deployment)).
 
 ### Over the internet
 
@@ -236,7 +236,7 @@ The suite covers pacing, coordinate mapping, command validation, authentication 
 
 | Problem | Try |
 |---|---|
-| Friend can't connect | Wi-Fi set to *Public*, or the firewall prompt was dismissed. Run `share --add-firewall-rule` as Administrator |
+| Friend can't connect | The firewall prompt was declined: run `share --add-firewall-rule` and click **Yes**. On public/guest Wi-Fi that isolates devices, use a phone hotspot |
 | Choppy or delayed | Choose **Smooth**, 30 FPS, or install `dxcam` and `opencv-python-headless` |
 | Black screen (macOS) | Grant Screen Recording permission to your terminal, then restart it |
 | Clicks land in the wrong place | Check display scaling; see the troubleshooting guide |

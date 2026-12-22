@@ -72,7 +72,7 @@ Rough worst-case math: `avg_kb × fps × 8 / 1000 = Mbps` (from `bench-local`).
 - Pairing code rejected: it's single-use and expires after 5 minutes. Restart, or call `auth.new_pairing_code()`. 20 failed guesses rotate it.
 - `403 origin not allowed`: you're opening the UI through a different host name than the browser origin, for example behind a reverse proxy. Add the origin to `server.allowed_origins`.
 - `503 panic stop active`: on the host, run `curl -X POST -H "Authorization: Bearer TOKEN" http://127.0.0.1:8765/api/resume`, or restart.
-- LAN clients can't connect: you need `--host 0.0.0.0` and a firewall rule for TCP 8765 (Windows: allow Python on *Private* networks).
+- LAN clients can't connect: use `share` (or `--host 0.0.0.0`) and allow TCP 8765 in the firewall. On Windows, `share --add-firewall-rule` adds the rule `ScreenLink-TCP-8765` for Private and Public networks (one Yes/No prompt). If Windows Security has *Block all incoming connections* turned on for Public networks, turn it off. Public and guest Wi-Fi often isolates devices from each other; use a phone hotspot then.
 - Clipboard buttons fail in the browser: `navigator.clipboard` needs a secure context (`https://` or `localhost`). Over plain-HTTP LAN, paste into the text box manually, or enable TLS.
 
 ## Reaching a friend outside your network

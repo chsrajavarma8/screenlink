@@ -50,3 +50,49 @@ def test_pairing_code_renewal_after_use(clock):
     assert printed == [code] and auth.pairing_code == code
     clock.advance(61)
     assert auth.pairing_code is None          # expired -> renewed again
+
+
+class _Done:
+    def __init__(self, out="", code=0):
+        self.stdout, self.returncode = out, code
+
+
+def test_firewall_rule_must_cover_public(monkeypatch):
+    from screenlink import cli
+    monkeypatch.setattr(cli, "_netsh", lambda *a: _Done("Rule Name: ScreenLink-TCP-8765\nProfiles:  Private\n"))
+    assert cli._firewall_rule_ok(8765) is False
+    monkeypatch.setattr(cli, "_netsh", lambda *a: _Done("Rule Name: ScreenLink-TCP-8765\nProfiles:  Private,Public\n"))
+    assert cli._firewall_rule_ok(8765) is True
+    monkeypatch.setattr(cli, "_netsh", lambda *a: _Done("No rules match the specified criteria.", 1))
+    assert cli._firewall_rule_ok(8765) is False
+
+
+def test_add_firewall_rule_as_admin_opens_private_and_public(monkeypatch):
+    from screenlink import cli
+    calls, state = [], {"added": False}
+
+    def netsh(*a):
+        calls.append(a)
+        if a[:2] == ("firewall", "add"):
+            state["added"] = True
+        if a[:2] == ("firewall", "show"):
+            return _Done("Profiles: Private,Public\n") if state["added"] else _Done("", 1)
+        return _Done()
+
+    monkeypatch.setattr(cli, "_netsh", netsh)
+    monkeypatch.setattr(cli, "_is_windows_admin", lambda: True)
+    assert "Private and Public" in cli._add_windows_firewall_rule(8765)
+    add = next(c for c in calls if c[:2] == ("firewall", "add"))
+    assert "profile=private,public" in add and "localport=8765" in add and "name=ScreenLink-TCP-8765" in add
+
+
+def test_public_inbound_block_detected(monkeypatch):
+    from screenlink import cli
+    monkeypatch.setattr(cli, "_netsh", lambda *a: _Done("Firewall Policy   BlockInboundAlways,AllowOutbound\n"))
+    assert cli._public_inbound_blocked() is True
+    monkeypatch.setattr(cli, "_netsh", lambda *a: _Done("Firewall Policy   BlockInbound,AllowOutbound\n"))
+    assert cli._public_inbound_blocked() is False
+
+
+def test_share_has_no_firewall_rule_flag():
+    assert build_parser().parse_args(["share", "--no-firewall-rule"]).no_firewall_rule is True

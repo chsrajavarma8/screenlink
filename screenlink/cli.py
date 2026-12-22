@@ -18,6 +18,7 @@ import asyncio
 import json
 import logging
 import socket
+import subprocess
 import sys
 import time
 from typing import Any
@@ -86,7 +87,6 @@ def _lan_ips() -> list[str]:
 
 def _windows_network_category() -> str | None:
     """'Private' / 'Public' / 'DomainAuthenticated' for the active network (Windows only)."""
-    import subprocess
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-Command",
                               "(Get-NetConnectionProfile | Select-Object -First 1).NetworkCategory"],
@@ -96,27 +96,81 @@ def _windows_network_category() -> str | None:
         return None
 
 
-def _add_windows_firewall_rule(port: int) -> str:
-    """Allow inbound TCP ``port`` on *Private* networks only. Needs an Administrator terminal."""
-    import subprocess
-    name = f"ScreenLink {port}"
+FIREWALL_PROFILES = "private,public"
+
+
+def _firewall_rule_name(port: int) -> str:
+    return f"ScreenLink-TCP-{port}"
+
+
+def _netsh(*args: str) -> subprocess.CompletedProcess[str] | None:
     try:
-        exists = subprocess.run(["netsh", "advfirewall", "firewall", "show", "rule", f"name={name}"],
-                                capture_output=True, text=True, timeout=8)
-        if exists.returncode == 0 and name in exists.stdout:
-            return f"firewall rule '{name}' already exists"
-        r = subprocess.run(["netsh", "advfirewall", "firewall", "add", "rule", f"name={name}", "dir=in",
-                            "action=allow", "protocol=TCP", f"localport={port}", "profile=private"],
-                           capture_output=True, text=True, timeout=8)
-    except (OSError, subprocess.SubprocessError) as e:
-        return f"could not run netsh: {e}"
-    if r.returncode == 0:
-        return f"added firewall rule '{name}' (TCP {port}, Private networks only)"
-    return ("could not add the firewall rule -- run the terminal as Administrator, "
-            "or click 'Allow' (Private networks) when Windows asks")
+        return subprocess.run(["netsh", "advfirewall", *args], capture_output=True, text=True, timeout=8)
+    except (OSError, subprocess.SubprocessError):
+        return None
 
 
-def _print_share_box(scheme: str, port: int, auth, cfg, host, add_firewall_rule: bool) -> None:
+def _firewall_rule_ok(port: int) -> bool:
+    """True if our inbound rule for ``port`` exists and covers Public networks too."""
+    r = _netsh("firewall", "show", "rule", f"name={_firewall_rule_name(port)}")
+    if r is None or r.returncode != 0:
+        return False
+    lines = r.stdout.splitlines()
+    profiles = next((ln.split(":", 1)[1] for ln in lines if ln.strip().lower().startswith("profiles")), "")
+    # netsh prints "Profiles: Private,Public" (or "Domain,Private,Public"); other UI languages may label it
+    # differently, so an existing rule we can't parse counts as fine
+    return not profiles or "public" in profiles.lower()
+
+
+def _public_inbound_blocked() -> bool:
+    """Windows 'Block all incoming connections, including allowed apps' is on for Public networks."""
+    r = _netsh("show", "publicprofile")
+    return r is not None and "blockinboundalways" in r.stdout.replace(" ", "").lower()
+
+
+def _is_windows_admin() -> bool:
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())  # type: ignore[attr-defined]
+    except (AttributeError, OSError):
+        return False
+
+
+def _add_windows_firewall_rule(port: int) -> str:
+    """Allow inbound TCP ``port`` on Private and Public networks.
+
+    Runs netsh directly from an Administrator terminal; otherwise asks for permission
+    with the normal Windows UAC prompt (one time: the rule stays until removed).
+    """
+    name = _firewall_rule_name(port)
+    if _firewall_rule_ok(port):
+        return f"allowed (rule '{name}', Private and Public networks)"
+    delete = ["firewall", "delete", "rule", f"name={name}"]
+    add = ["firewall", "add", "rule", f"name={name}", "dir=in", "action=allow", "protocol=TCP",
+           f"localport={port}", f"profile={FIREWALL_PROFILES}"]
+    if _is_windows_admin():
+        _netsh(*delete)
+        r = _netsh(*add)
+        ok = r is not None and r.returncode == 0
+    else:
+        print(f"[screenlink] Asking Windows for permission to open TCP {port} in the firewall "
+              "(click 'Yes' on the prompt)...", flush=True)
+        script = ("netsh advfirewall " + " ".join(delete) + " >nul 2>&1 & netsh advfirewall " + " ".join(add))
+        try:
+            subprocess.run(["powershell", "-NoProfile", "-Command",
+                            "Start-Process cmd -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList "
+                            f"'/c {script}'"], capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        ok = _firewall_rule_ok(port)
+    if ok:
+        return f"opened TCP {port} for Private and Public networks (rule '{name}')"
+    return ("could not add the firewall rule (permission declined?). Click 'Allow' and tick BOTH Private and "
+            "Public when Windows asks, or run once as Administrator with --add-firewall-rule")
+
+
+def _print_share_box(scheme: str, port: int, auth, cfg, host, add_firewall_rule: bool,
+                     auto_firewall: bool = True) -> None:
     from .platform_utils import IS_WINDOWS
     ips = _lan_ips()
     bar = "#" * 72
@@ -138,15 +192,23 @@ def _print_share_box(scheme: str, port: int, auth, cfg, host, add_firewall_rule:
             out.append("  When they connect, a popup on THIS laptop asks you to Allow or Deny.")
     out.append("")
     if IS_WINDOWS:
-        if add_firewall_rule:
-            out.append("  Firewall: " + _add_windows_firewall_rule(port))
-        else:
-            out.append("  Firewall: if Windows asks, click 'Allow' and tick Private networks ONLY.")
-            out.append("            (or restart as Administrator with --add-firewall-rule)")
         cat = _windows_network_category()
-        if cat == "Public":
-            out.append("  ! This Wi-Fi is set to 'Public', which blocks your friend. If it's your home")
-            out.append("    network: Settings > Network & internet > Wi-Fi > (your network) > Private.")
+        public = cat == "Public"
+        if add_firewall_rule or (public and auto_firewall and not _firewall_rule_ok(port)):
+            out.append("  Firewall: " + _add_windows_firewall_rule(port))
+        elif _firewall_rule_ok(port):
+            out.append(f"  Firewall: allowed (rule '{_firewall_rule_name(port)}', Private and Public networks)")
+        else:
+            out.append("  Firewall: if Windows asks, click 'Allow' and tick Private AND Public networks.")
+            out.append("            (or run once with --add-firewall-rule)")
+        if public:
+            out.append("  This Wi-Fi is set to 'Public': sharing works, but anyone on this network can open")
+            out.append("  the page. They still need the pairing code AND your click on Allow.")
+            out.append("  Some public/guest Wi-Fi blocks devices from reaching each other; if your friend")
+            out.append("  can't connect, use a phone hotspot or your home Wi-Fi.")
+            if _public_inbound_blocked():
+                out.append("  ! Windows is set to block ALL incoming connections on Public networks. Turn off")
+                out.append("    'Block all incoming connections' in Windows Security > Firewall > Public network.")
     out.append("  Only share on networks you trust -- traffic on plain http is not encrypted.")
     if cfg.control.panic_hotkey:
         out.append(f"  STOP everything instantly: {cfg.control.panic_hotkey.upper()}   |   end sharing: Ctrl+C")
@@ -263,7 +325,8 @@ def cmd_serve(a: argparse.Namespace) -> int:
     print("\n".join(lines), flush=True)
     share = getattr(a, "share", False)
     if share:
-        _print_share_box(scheme, sv.port, auth, cfg, host, getattr(a, "add_firewall_rule", False))
+        _print_share_box(scheme, sv.port, auth, cfg, host, getattr(a, "add_firewall_rule", False),
+                         auto_firewall=not getattr(a, "no_firewall_rule", False))
 
     def new_code(code: str) -> None:
         print(f"[screenlink] New pairing code for the next person: {code}  "
@@ -408,7 +471,10 @@ def build_parser() -> argparse.ArgumentParser:
     sh = sub.add_parser("share", help="share with a friend on the same Wi-Fi (LAN) -- prints what to send them")
     _add_serve_args(sh)
     sh.add_argument("--add-firewall-rule", action="store_true",
-                    help="Windows: add an inbound rule for the port on Private networks (needs Administrator)")
+                    help="Windows: open the port in the firewall for Private and Public networks "
+                         "(asks for permission once)")
+    sh.add_argument("--no-firewall-rule", action="store_true",
+                    help="Windows: never change the firewall, even on a Public network")
     sh.set_defaults(func=cmd_serve, share=True, host="0.0.0.0")
 
     ab = sub.add_parser("about", help="version, license, terms, privacy and developer contact")

@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- **Sharing works on Public Wi-Fi.** On Windows, `share` (and a double-clicked `ScreenLink.exe`) on a *Public* network asks once, with the normal Windows Yes/No prompt, to open its port for Private and Public networks (rule `ScreenLink-TCP-<port>`). `--add-firewall-rule` does the same on any network, and `--no-firewall-rule` leaves the firewall alone. The terminal no longer says Public networks block your friend; it explains the risk and warns if Windows blocks all incoming connections.
+
 ## [1.0.0] - 2026-12-22
 
 The first public release. It includes everything below; earlier internal builds (numbered 1.0.0 and 1.1.0 during development) were never published.
