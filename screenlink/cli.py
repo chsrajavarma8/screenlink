@@ -169,16 +169,30 @@ def _add_windows_firewall_rule(port: int) -> str:
             "Public when Windows asks, or run once as Administrator with --add-firewall-rule")
 
 
+def quick_link(base: str, code: str | None) -> str:
+    """One-click link: the pairing code rides in the #fragment (never sent to the server or logged)."""
+    return f"{base}#code={code}" if code else base
+
+
 def _print_share_box(scheme: str, port: int, auth, cfg, host, add_firewall_rule: bool,
-                     auto_firewall: bool = True) -> None:
+                     auto_firewall: bool = True) -> str | None:
+    """Print what to send; returns the LAN base URL (or None when no LAN address was found)."""
     from .platform_utils import IS_WINDOWS
     ips = _lan_ips()
+    base = f"{scheme}://{ips[0]}:{port}/" if ips else None
     bar = "#" * 72
     out = [bar, "  SHARE WITH A FRIEND ON THE SAME WI-FI", bar]
-    if not ips:
+    if base is None:
         out.append("  ! No Wi-Fi/LAN address found. Are you connected to a network?")
     else:
-        out.append("  Send your friend these two things:")
+        if auth.pairing_code:
+            out.append("  FASTEST -- send this ONE link, it connects in one click (code included):")
+            out.append(f"    {quick_link(base, auth.pairing_code)}")
+            out.append("  (a share window with this link, a QR code and 'Copy link' is open on your screen)")
+            out.append("")
+            out.append("  Or send these two things:")
+        else:
+            out.append("  Send your friend these two things:")
         out.append(f"    1. Open in Chrome or Edge:  {scheme}://{ips[0]}:{port}/")
         for other in ips[1:]:
             out.append(f"       (if that doesn't load, try {scheme}://{other}:{port}/)")
@@ -216,6 +230,7 @@ def _print_share_box(scheme: str, port: int, auth, cfg, host, add_firewall_rule:
         out.append("  Your friend can WATCH only (view-only). Toggle control with the View-only button.")
     out.append(bar)
     print("\n".join(out), flush=True)
+    return base
 
 
 def _serve_overrides(a: argparse.Namespace) -> dict[str, Any]:
@@ -324,15 +339,21 @@ def cmd_serve(a: argparse.Namespace) -> int:
     lines.append(bar)
     print("\n".join(lines), flush=True)
     share = getattr(a, "share", False)
+    share_base: str | None = None
     if share:
-        _print_share_box(scheme, sv.port, auth, cfg, host, getattr(a, "add_firewall_rule", False),
-                         auto_firewall=not getattr(a, "no_firewall_rule", False))
+        share_base = _print_share_box(scheme, sv.port, auth, cfg, host, getattr(a, "add_firewall_rule", False),
+                                      auto_firewall=not getattr(a, "no_firewall_rule", False))
 
     def new_code(code: str) -> None:
         print(f"\n[screenlink] >>> NEW PAIRING CODE: {code} <<<  (single use, valid {sv.pairing_ttl_s // 60} min;"
               " older codes no longer work)", flush=True)
         _set_console_title(f"ScreenLink - pairing code {code}")
+        if share_base:
+            print(f"[screenlink]     one-click link: {quick_link(share_base, code)}", flush=True)
+            host.set_share_info(quick_link(share_base, code), code, sv.pairing_ttl_s)
     auth.on_new_code = new_code
+    if share_base and auth.pairing_code:
+        host.set_share_info(quick_link(share_base, auth.pairing_code), auth.pairing_code, sv.pairing_ttl_s)
     if auth.pairing_code:
         _set_console_title(f"ScreenLink - pairing code {auth.pairing_code}")
 

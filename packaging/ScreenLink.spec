@@ -2,7 +2,7 @@
 # Build from the repository root:   python packaging/build_exe.py
 from PyInstaller.utils.hooks import collect_submodules
 
-hidden = collect_submodules("screenlink") + collect_submodules("pynput")
+hidden = collect_submodules("screenlink") + collect_submodules("pynput") + collect_submodules("segno")
 for optional in ("dxcam", "cv2", "comtypes"):
     try:
         __import__(optional)

@@ -56,7 +56,7 @@ No Python needed.
 
 1. Download **`ScreenLink.exe`** from the [latest release](https://github.com/chsrajavarma8/screenlink/releases/latest).
 2. Double-click it. If Windows SmartScreen warns about an unknown publisher, click **More info → Run anyway** (the program is open source but not code-signed).
-3. A window shows the address and 6-digit pairing code to send to the other person (same Wi-Fi). If Windows Firewall asks, allow **Private networks** only.
+3. A **share window** opens with a one-click link, a **Copy link** button and a QR code. Send the link (or let them scan the QR code on a phone): it connects with no code to type. On a Public Wi-Fi, click **Yes** once when Windows asks to open the firewall.
 4. When they connect, click **Allow control**, **Allow view only** or **Deny**. Close the window to stop sharing.
 
 `ScreenLink.exe` takes the same options as the Python command, for example `ScreenLink.exe share --view-only`, `ScreenLink.exe serve` (this computer only) or `ScreenLink.exe --help`. Each release also lists the file's SHA-256 checksum in `SHA256SUMS.txt`.
@@ -104,10 +104,10 @@ Open the printed `http://127.0.0.1:8765/#token=…` link. The token sits in the 
 
 1. Run `python -m screenlink share`, or on Windows double-click **`share-lan.bat`**. Add `--view-only` if they should only watch, or `--fps 60` for smoother motion.
 2. Windows Firewall: on a *Public* network, ScreenLink asks once (a Windows **Yes / No** prompt) to open its port for Private and Public networks. If Windows shows its own firewall popup instead, click **Allow** with both boxes ticked. `share --add-firewall-rule` opens the port on any network; `--no-firewall-rule` never touches the firewall.
-3. The terminal shows exactly what to send:
-   - the address, for example `http://192.168.1.20:8765/`;
-   - a 6-digit **pairing code**: single use, valid for 5 minutes, renewed automatically.
-4. They open the address, type the code and click **Connect**.
+3. A share window (and the terminal) shows what to send:
+   - **fastest:** a one-click link with the code built in, for example `http://192.168.1.20:8765/#code=482913`, also as a QR code for phones;
+   - or the address plus the 6-digit **pairing code**: single use, valid for 5 minutes, renewed automatically.
+4. They open the link (or open the address, type the code and click **Connect**).
 5. **A popup appears on your screen:** *"192.168.x.x wants to control this computer"*.
    - Choose **Allow control** (Alt+C), **Allow view only** (Alt+V) or **Deny** (Esc).
    - No answer within 30 seconds means Deny.

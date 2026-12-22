@@ -237,6 +237,13 @@ def test_web_ui_end_to_end(e2e_env):
                                        ".every(e=>getComputedStyle(e).display==='none')")
                 assert viewer.errors == [], viewer.errors
 
+                # ---- one-click link: #code= pairs and connects with no typing, and the code leaves the URL
+                quick = await Page.open(http, cdp, base + f"#code={server.auth.pairing_code}")
+                await quick.wait("document.getElementById('login').classList.contains('hidden')"
+                                 " && document.getElementById('screen').width > 300", timeout=15)
+                assert "code=" not in await quick.js("location.href")
+                assert quick.errors == [], quick.errors
+
                 # ---- disconnect logs out
                 await page.click("#btn-disconnect")
                 await page.wait("!document.getElementById('login').classList.contains('hidden')")

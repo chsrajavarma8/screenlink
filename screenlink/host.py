@@ -94,7 +94,8 @@ class Host:
         self.paused = False
         self.approver = approver          # tests / embedding: async (remote, role) -> allow|view|deny
         self._enable_ui = enable_ui
-        self.ui: Any = None               # HostUI (Allow/Deny popup, banner, recording sign)
+        self.ui: Any = None               # HostUI (Allow/Deny popup, banner, recording sign, share window)
+        self.share_info: dict[str, Any] | None = None  # {"url", "code", "ttl_s"} for the share window
 
     # ------------------------------------------------------------------
     # lifecycle
@@ -126,17 +127,21 @@ class Host:
         if self.cfg.recording.enabled:
             self._spawn(self._recordings_housekeeping())
         c = self.cfg.control
-        wants_ui = c.require_approval or c.host_banner or (self.cfg.recording.enabled and self.cfg.recording.indicator)
+        wants_ui = (c.require_approval or c.host_banner or self.share_info is not None
+                    or (self.cfg.recording.enabled and self.cfg.recording.indicator))
         if self._enable_ui and self.approver is None and wants_ui:
             from .host_ui import HostUI
             self.ui = HostUI(on_stop=lambda: self.panic("host banner 'Stop sharing'"),
                              on_view_only=self._ui_view_only, timeout_s=c.approval_timeout_s,
                              on_stop_recording=self._ui_stop_recording,
-                             on_resume=lambda: self.resume("host popup 'Resume sharing'"))
+                             on_resume=lambda: self.resume("host popup 'Resume sharing'"),
+                             banner=c.host_banner)
             if not self.ui.start():
                 log.warning("host UI unavailable (%s): %s", self.ui.error,
                             "ALL remote connections will be denied (use --no-approval to override)"
                             if c.require_approval else "no sharing banner")
+            elif self.share_info is not None:
+                self.ui.set_share(**self.share_info)
 
     async def stop(self) -> None:
         if self.ui is not None:
@@ -213,8 +218,14 @@ class Host:
                     display)
         return decision
 
+    def set_share_info(self, url: str, code: str | None, ttl_s: int = 300) -> None:
+        """The one-click link (pairing code included) shown in the host's share window."""
+        self.share_info = {"url": url, "code": code, "ttl_s": ttl_s}
+        if self.ui is not None:
+            self.ui.set_share(**self.share_info)
+
     def _refresh_banner(self) -> None:
-        if self.ui is not None and self.cfg.control.host_banner:
+        if self.ui is not None:
             self.ui.update([{"remote": s.remote, "role": "controller" if s.controller else "viewer"}
                             for s in self.sessions], self.safety.view_only)
 

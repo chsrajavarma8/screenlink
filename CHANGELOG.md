@@ -4,21 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-### Fixed
-
-- **New pairing codes didn't work after an emergency stop.** After **Stop** (or Ctrl+Alt+Shift+Q), the host refused every connection until it was resumed through a hidden local API. Now a **Sharing stopped** popup on the host offers **Resume sharing** (pressing Enter in the ScreenLink window works too), resuming issues a fresh pairing code, pairing while stopped no longer uses up the code, and the viewer explains why it can't connect.
-- New pairing codes stand out in the ScreenLink window, and its title bar always shows the current code.
-
-### Changed
-
-- **Sharing works on Public Wi-Fi.** On Windows, `share` (and a double-clicked `ScreenLink.exe`) on a *Public* network asks once, with the normal Windows Yes/No prompt, to open its port for Private and Public networks (rule `ScreenLink-TCP-<port>`). `--add-firewall-rule` does the same on any network, and `--no-firewall-rule` leaves the firewall alone. The terminal no longer says Public networks block your friend; it explains the risk and warns if Windows blocks all incoming connections.
-
 ## [1.0.0] - 2026-12-22
 
 The first public release. It includes everything below; earlier internal builds (numbered 1.0.0 and 1.1.0 during development) were never published.
 
 ### Added
 
+- **One-click connect link.** `share` prints a link with the pairing code in its `#fragment` (for example `http://192.168.1.20:8765/#code=482913`): opening it connects straight away, with no code to type. The host still clicks **Allow**.
+- **Share window on the host** with that link, a **Copy link** button, a **QR code** for phones and the current code. It hides itself while someone is connected and updates after every connection.
+- **Sharing works on Public Wi-Fi.** On a *Public* network, `share` asks once (the normal Windows Yes/No prompt) to open its port for Private and Public networks (rule `ScreenLink-TCP-<port>`). `--add-firewall-rule` does the same on any network, `--no-firewall-rule` leaves the firewall alone, and the terminal warns when Windows blocks all incoming connections.
+- **Resume after an emergency stop.** After **Stop** or Ctrl+Alt+Shift+Q, a **Sharing stopped** popup offers **Resume sharing** (Enter in the ScreenLink window works too) and issues a fresh code. While stopped, pairing doesn't use up the code and the viewer is told why it can't connect.
+- New pairing codes stand out in the ScreenLink window, and its title bar shows the current code.
 - **Windows app: `ScreenLink.exe`.** A single-file program attached to the GitHub release; no Python needed. Double-click it to share your screen on the same Wi-Fi: it shows the address and pairing code to send, and asks you to Allow each connection.
 - **Terms and Conditions** ([TERMS.md](TERMS.md)) and developer contact details in the Privacy Policy, README, Support and Security pages, the landing page, the connect screen and `screenlink --about`.
 - **Toolbar hides itself after you connect.** The remote screen gets the whole window; move the pointer to the top edge (or tap the handle at the bottom on phones) to bring the toolbar back.

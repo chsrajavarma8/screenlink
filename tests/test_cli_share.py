@@ -96,3 +96,27 @@ def test_public_inbound_block_detected(monkeypatch):
 
 def test_share_has_no_firewall_rule_flag():
     assert build_parser().parse_args(["share", "--no-firewall-rule"]).no_firewall_rule is True
+
+
+def test_quick_link_puts_code_in_fragment():
+    from screenlink.cli import quick_link
+    assert quick_link("http://192.168.1.5:8765/", "012345") == "http://192.168.1.5:8765/#code=012345"
+    assert quick_link("http://192.168.1.5:8765/", None) == "http://192.168.1.5:8765/"
+
+
+def test_host_forwards_share_info_to_ui(cfg):
+    from screenlink.host import make_synthetic_host
+
+    class UI:
+        def __init__(self):
+            self.calls = []
+
+        def set_share(self, **kw):
+            self.calls.append(kw)
+
+    h = make_synthetic_host(cfg)
+    h.set_share_info("http://x/#code=111111", "111111", 300)   # before the UI exists: stored
+    assert h.share_info == {"url": "http://x/#code=111111", "code": "111111", "ttl_s": 300}
+    h.ui = UI()
+    h.set_share_info("http://x/#code=222222", "222222", 300)
+    assert h.ui.calls[-1]["code"] == "222222"

@@ -5,6 +5,7 @@ numpy>=1.24         # change detection
 aiohttp>=3.9        # asyncio HTTP + WebSocket server/client
 pynput>=1.7         # input injection + panic hotkey on Linux/macOS
 PyYAML>=6.0         # YAML config files
+segno>=1.6          # QR code in the host's share window (pure Python)
 
 # Strongly recommended accelerators (installed automatically, used when importable)
 opencv-python-headless>=4.8 ; platform_machine != "armv7l"   # 5-10x faster non-integer scaling

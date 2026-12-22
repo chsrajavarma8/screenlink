@@ -1264,10 +1264,21 @@
     sessionStorage.setItem("sl_token", S.token);
     history.replaceState(null, "", location.pathname);
   }
+  // one-click link: #code=123456 pairs straight away (the code never reaches the server's logs)
+  const qc = /code=(\d{6})/.exec(location.hash);
+  const quickCode = qc ? qc[1] : null;
+  if (quickCode) {
+    $("login-viewer").checked = /view=1/.test(location.hash);
+    history.replaceState(null, "", location.pathname);
+    $("login-token").value = quickCode;
+  }
   updateControlBtn();
   fetch("/api/health").then((r) => r.json()).then((h) => {
     if (h.panicked) return showLogin("Sharing was stopped on the other computer (emergency stop). Ask them to click “Resume sharing” there, then enter the new code.", "error");
     if (!h.auth) { S.token = "-"; connect(); }
-    else if (S.token) connect();
+    else if (quickCode) {
+      S.wantViewer = $("login-viewer").checked;
+      login(quickCode).catch((err) => showLogin(err.message, "error"));
+    } else if (S.token) connect();
   }).catch(() => showLogin("Can't reach the computer.", "error"));
 })();
