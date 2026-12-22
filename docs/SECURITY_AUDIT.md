@@ -93,6 +93,14 @@ This allows WebSocket connections to any host from the page. Script injection is
 
 A free name was picked only against files on disk, so two uploads of the same name running at once both got it, and the second one to finish replaced the first. **Fix:** a name is also taken if an upload in progress has reserved it, and reserving a name is atomic. At `end_upload`, if the name now exists and `overwrite` is off, the next free name is used. **Tests:** `test_two_uploads_with_same_name_keep_both`, `test_upload_does_not_replace_file_created_meanwhile`.
 
+## Review of the features added for 1.0.0
+
+- **One-click link (T19).** The pairing code rides in the URL fragment, which browsers never send to the server. The web client strips it from the address bar after reading it. The code keeps all its existing limits: single use, 5-minute expiry, per-IP rate limiting and global rotation after 20 failures. The host's **Allow** is still required.
+- **Firewall on Public networks (T20).** ScreenLink never changes the firewall silently. On a *Public* network `share` asks through the Windows UAC prompt, and the rule it adds (`ScreenLink-TCP-<port>`) only opens that one TCP port. `--no-firewall-rule` disables this.
+- **Resume after an emergency stop (T21).** While stopped, `/api/pair` returns 503 without using up the code, and resuming always issues a fresh code. Resume is only possible on the host itself.
+- **Host home window.** It shows the LAN address, port and current pairing code on the host's own screen only. **Copy link** puts the link on the host's clipboard only when clicked.
+- **Touch input.** Touch gestures go through the same `canControl()` check and the same server-side role enforcement as mouse input. View-only sessions can zoom and pan locally but send no input.
+
 ## Dependency advisories
 
 ### D1 (CVE-2026-137940, Pillow 13.0.0, not affected)

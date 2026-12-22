@@ -551,7 +551,7 @@
     S.moveTarget = null;
   }
   canvas.addEventListener("pointermove", (e) => {
-    if (!canControl()) return;
+    if (e.pointerType === "touch" || !canControl()) return;
     if (S.relative) {
       const r = canvas.getBoundingClientRect();
       const dx = e.movementX * (canvas.width / r.width), dy = e.movementY * (canvas.height / r.height);
@@ -567,7 +567,7 @@
   canvas.addEventListener("pointerdown", (e) => {
     closeAllPanels();
     canvas.focus();
-    if (!canControl()) return;
+    if (e.pointerType === "touch" || !canControl()) return;
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
     S.moveTarget = S.relative ? null : norm(e);
@@ -575,7 +575,7 @@
     send({ type: "input.mouse.button", button: BTN[e.button] || "left", action: "down", ...(S.relative ? {} : norm(e)) });
   });
   canvas.addEventListener("pointerup", (e) => {
-    if (!canControl()) return;
+    if (e.pointerType === "touch" || !canControl()) return;
     e.preventDefault();
     flushMove();
     send({ type: "input.mouse.button", button: BTN[e.button] || "left", action: "up", ...(S.relative ? {} : norm(e)) });
@@ -594,6 +594,151 @@
       if (dx || dy) send({ type: "input.mouse.scroll", dx: clamp(dx), dy: clamp(dy) });
     }, 16);
   }, { passive: false });
+
+  // ================================================================ touch gestures (phones, tablets)
+  // 1 finger: tap = click (two quick taps = double-click), long-press = right-click, drag = left drag
+  //           (pans instead when zoomed in without control). 2 fingers: drag = scroll, pinch = zoom + pan.
+  // Zoom is a CSS transform on the canvas; norm() uses getBoundingClientRect, so clicks stay exact.
+  const T = { pts: new Map(), mode: null, lp: 0, consumed: false, dragging: false, moved: false,
+              start: null, last: null, d0: 0, c0: null, z0: 1, t0: null, lastTap: null, scroll: { x: 0, y: 0 },
+              zoom: 1, tx: 0, ty: 0, hinted: false };
+  const zoomBtn = $("zoom-reset");
+  function applyZoom() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (T.zoom <= 1.01) { T.zoom = 1; T.tx = 0; T.ty = 0; }
+    T.tx = Math.min(0, Math.max(w * (1 - T.zoom), T.tx));
+    T.ty = Math.min(0, Math.max(h * (1 - T.zoom), T.ty));
+    canvas.style.transformOrigin = "0 0";
+    canvas.style.transform = T.zoom === 1 ? "" : `translate(${T.tx}px, ${T.ty}px) scale(${T.zoom})`;
+    zoomBtn.classList.toggle("hidden", T.zoom === 1);
+  }
+  zoomBtn.onclick = () => { T.zoom = 1; applyZoom(); };
+  new ResizeObserver(() => applyZoom()).observe(canvas);
+  const centroid = () => {
+    const p = [...T.pts.values()];
+    return { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2 };
+  };
+  const spread = () => { const p = [...T.pts.values()]; return Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y); };
+  const touchNorm = (pt) => norm({ clientX: pt.x, clientY: pt.y });
+  function mouseAt(pt) { send({ type: "input.mouse.move", ...touchNorm(pt) }); }
+  function click(pt, button) {
+    const n = touchNorm(pt);
+    send({ type: "input.mouse.move", ...n });
+    send({ type: "input.mouse.button", button, action: "down", ...n });
+    send({ type: "input.mouse.button", button, action: "up", ...n });
+  }
+  function endDrag() {
+    if (T.dragging) send({ type: "input.mouse.button", button: "left", action: "up", ...touchNorm(T.last) });
+    T.dragging = false;
+  }
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch") return;
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    T.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!T.hinted && canControl()) {
+      T.hinted = true;
+      toast("Tap = click · Hold = right-click · Two fingers = scroll · Pinch = zoom");
+    }
+    if (T.pts.size === 1) {
+      T.start = T.last = { x: e.clientX, y: e.clientY };
+      T.consumed = false; T.dragging = false; T.moved = false; T.mode = null;
+      clearTimeout(T.lp);
+      T.lp = setTimeout(() => {           // long-press: right-click
+        if (T.pts.size === 1 && !T.moved && canControl()) {
+          T.consumed = true;
+          click(T.start, "right");
+          if (navigator.vibrate) navigator.vibrate(30);
+        }
+      }, 550);
+    } else if (T.pts.size === 2) {
+      clearTimeout(T.lp);
+      endDrag();
+      T.consumed = true;
+      T.mode = null; T.d0 = spread(); T.c0 = centroid(); T.last = T.c0; T.z0 = T.zoom;
+      T.t0 = { x: T.tx, y: T.ty }; T.scroll = { x: 0, y: 0 };
+    }
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "touch" || !T.pts.has(e.pointerId)) return;
+    e.preventDefault();
+    const prev = T.pts.get(e.pointerId);
+    T.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (T.pts.size === 1) {
+      const p = { x: e.clientX, y: e.clientY };
+      if (!T.moved && Math.hypot(p.x - T.start.x, p.y - T.start.y) < 10) return;
+      T.moved = true;
+      clearTimeout(T.lp);
+      if (T.consumed) return;
+      if (!canControl()) {                // watching: one finger pans a zoomed picture
+        if (T.zoom > 1) { T.tx += p.x - prev.x; T.ty += p.y - prev.y; applyZoom(); }
+        T.last = p;
+        return;
+      }
+      if (!T.dragging) {
+        T.dragging = true;
+        mouseAt(T.start);
+        send({ type: "input.mouse.button", button: "left", action: "down", ...touchNorm(T.start) });
+      }
+      T.last = p;
+      S.moveTarget = touchNorm(p);
+      const since = performance.now() - S.lastMove;
+      if (since >= 8) flushMove();
+      else if (!S.moveTimer) S.moveTimer = setTimeout(flushMove, 8 - since);
+      return;
+    }
+    if (T.pts.size !== 2) return;
+    const c = centroid(), d = spread();
+    if (!T.mode) {
+      if (Math.abs(d - T.d0) > 24) T.mode = "pinch";
+      else if (Math.hypot(c.x - T.c0.x, c.y - T.c0.y) > 10) T.mode = canControl() ? "scroll" : "pinch";
+      else return;
+    }
+    if (T.mode === "pinch") {
+      // keep the point under the fingers' centre fixed while zooming, and follow the fingers
+      const r = canvas.getBoundingClientRect();
+      const bx = r.left - T.tx, by = r.top - T.ty;
+      const px = (T.c0.x - bx - T.t0.x) / T.z0, py = (T.c0.y - by - T.t0.y) / T.z0;
+      T.zoom = Math.max(1, Math.min(5, T.z0 * d / T.d0));
+      T.tx = c.x - bx - px * T.zoom; T.ty = c.y - by - py * T.zoom;
+      applyZoom();
+    } else {
+      T.scroll.x += c.x - T.last.x; T.scroll.y += c.y - T.last.y;
+      const step = 40;                    // finger pixels per wheel notch
+      const nx = Math.trunc(T.scroll.x / step), ny = Math.trunc(T.scroll.y / step);
+      if (nx || ny) {
+        T.scroll.x -= nx * step; T.scroll.y -= ny * step;
+        mouseAt(c);
+        send({ type: "input.mouse.scroll", dx: -nx, dy: -ny });
+      }
+    }
+    T.last = c;
+  });
+  function touchEnd(e) {
+    if (e.pointerType !== "touch" || !T.pts.has(e.pointerId)) return;
+    e.preventDefault();
+    T.pts.delete(e.pointerId);
+    clearTimeout(T.lp);
+    if (T.pts.size > 0) {                 // one finger of a two-finger gesture lifted
+      const rest = [...T.pts.values()][0];
+      T.start = T.last = rest; T.moved = true;
+      return;
+    }
+    if (T.dragging) { endDrag(); return; }
+    if (T.consumed || T.moved || !canControl() || e.type === "pointercancel") return;
+    // tap: click. A second tap soon after and close by lands on the same spot (= double-click)
+    let pt = T.start;
+    const now = performance.now();
+    if (T.lastTap && now - T.lastTap.t < 350 && Math.hypot(pt.x - T.lastTap.x, pt.y - T.lastTap.y) < 24) {
+      pt = { x: T.lastTap.x, y: T.lastTap.y };
+    }
+    T.lastTap = { x: pt.x, y: pt.y, t: now };
+    click(pt, "left");
+  }
+  canvas.addEventListener("pointerup", touchEnd);
+  canvas.addEventListener("pointercancel", touchEnd);
+  // iOS Safari: stop the page itself from zooming on pinch
+  document.addEventListener("gesturestart", (e) => e.preventDefault());
 
   const CODE = {
     Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";",

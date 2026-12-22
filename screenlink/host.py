@@ -218,9 +218,11 @@ class Host:
                     display)
         return decision
 
-    def set_share_info(self, url: str, code: str | None, ttl_s: int = 300) -> None:
-        """The one-click link (pairing code included) shown in the host's share window."""
-        self.share_info = {"url": url, "code": code, "ttl_s": ttl_s}
+    def set_share_info(self, **info: Any) -> None:
+        """What the host home window shows: one-click ``url``, pairing ``code``, ``ip``, ``port``,
+        plain ``base`` address, ``network`` name/profile and ``others`` (other LAN addresses).
+        Later calls update only the keys they pass."""
+        self.share_info = {**(self.share_info or {}), **info}
         if self.ui is not None:
             self.ui.set_share(**self.share_info)
 

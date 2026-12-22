@@ -196,3 +196,85 @@ def test_capture_loop_paces_and_switches_fps():
         assert loop.area == {"left": 0, "top": 0, "width": 160, "height": 90}
     finally:
         loop.stop()
+
+
+@pytest.mark.parametrize("out", [(320, 200), (240, 150), (160, 100), (106, 66)])
+@pytest.mark.parametrize("rect", [None, (32, 16, 64, 48)])
+def test_fast_jpeg_path_matches_pillow_path(out, rect):
+    """encode_region's OpenCV path must decode to (nearly) the same pixels as the Pillow path,
+    for native size, fractional scale, integer reduce and dirty-rect patches."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from screenlink.capture import encoder, scaler
+    if scaler.cv2 is None:
+        pytest.skip("OpenCV not installed")
+    rng = np.random.default_rng(1)
+    base = rng.integers(0, 256, (20, 32, 4), dtype=np.uint8).repeat(10, 0).repeat(10, 1)  # 320x200 blocks
+    data = np.ascontiguousarray(base).tobytes()
+    ow, oh = out
+    if rect is not None and (rect[0] + rect[2] > ow or rect[1] + rect[3] > oh):
+        rect = (0, 0, min(ow, 48), min(oh, 32))
+    fast = encoder.encode_region(data, 320, 200, ow, oh, rect, "jpeg", 95)
+    slow = encoder.encode(scaler.render_region(data, 320, 200, ow, oh, rect), "jpeg", 95)
+    a = np.asarray(Image.open(io.BytesIO(fast)).convert("RGB"), dtype=np.int16)
+    b = np.asarray(Image.open(io.BytesIO(slow)).convert("RGB"), dtype=np.int16)
+    assert a.shape == b.shape
+    assert np.abs(a - b).mean() < 6.0
+
+
+def test_dxgi_failure_falls_back_to_gdi_and_retries(monkeypatch):
+    """'Access is denied' from DXGI (UAC prompt, lock screen) must not stop the picture:
+    frames come from mss meanwhile, and DXGI is tried again after a short pause."""
+    import sys
+    import types
+
+    import numpy as np
+
+    from screenlink.capture import grabber as gr
+
+    MON = {"left": 0, "top": 0, "width": 8, "height": 4}
+
+    class FakeMSS(gr.BaseGrabber):
+        name = "mss"
+
+        def __init__(self):
+            self.grabs = 0
+
+        def monitors(self):
+            return [MON, MON]
+
+        def grab(self, monitor, region=None):
+            self.grabs += 1
+            return gr.Frame(b"\0" * 8 * 4 * 4, 8, 4, 0, 0, 0.0, 0.0, 30.0)
+
+    class Cam:
+        def grab(self, region=None):
+            return np.full((4, 8, 4), 7, dtype=np.uint8)
+
+        def release(self):
+            pass
+
+    state = {"fail": True, "creates": 0}
+
+    def create(**kw):
+        state["creates"] += 1
+        if state["fail"]:
+            raise OSError("Access is denied.")
+        return Cam()
+
+    monkeypatch.setitem(sys.modules, "dxcam", types.SimpleNamespace(create=create))
+    monkeypatch.setattr(gr, "MSSGrabber", FakeMSS)
+    clock = {"t": 100.0}
+    monkeypatch.setattr(gr.time, "monotonic", lambda: clock["t"])
+    g = gr.DXCamGrabber()
+    f = g.grab(1)
+    assert f.data[0] == 0 and g._mss.grabs == 1 and g.fallbacks == 1      # GDI frame, not an exception
+    g.grab(1)
+    assert state["creates"] == 1 and g._mss.grabs == 2                    # still waiting before retrying
+    state["fail"] = False
+    clock["t"] += 2.5
+    f = g.grab(1)
+    assert f.data[0] == 7 and state["creates"] == 2                       # back on DXGI

@@ -85,6 +85,23 @@ def _lan_ips() -> list[str]:
     return found
 
 
+def _network_label() -> str | None:
+    """Human description of the active network, e.g. 'HomeWiFi (Private)' on Windows."""
+    if sys.platform != "win32":
+        return None
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                              "Get-NetConnectionProfile | Select-Object -First 1 | "
+                              "ForEach-Object { $_.Name + '|' + $_.NetworkCategory }"],
+                             capture_output=True, text=True, timeout=8).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if "|" not in out:
+        return None
+    name, cat = out.split("|", 1)
+    return f"{name} ({cat})"
+
+
 def _windows_network_category() -> str | None:
     """'Private' / 'Public' / 'DomainAuthenticated' for the active network (Windows only)."""
     try:
@@ -338,9 +355,9 @@ def cmd_serve(a: argparse.Namespace) -> int:
     lines.append(f" Terms: {REPO_URL}/blob/main/TERMS.md   Privacy: {REPO_URL}/blob/main/PRIVACY.md")
     lines.append(bar)
     print("\n".join(lines), flush=True)
-    share = getattr(a, "share", False)
+    is_share = getattr(a, "share", False)
     share_base: str | None = None
-    if share:
+    if is_share:
         share_base = _print_share_box(scheme, sv.port, auth, cfg, host, getattr(a, "add_firewall_rule", False),
                                       auto_firewall=not getattr(a, "no_firewall_rule", False))
 
@@ -348,12 +365,36 @@ def cmd_serve(a: argparse.Namespace) -> int:
         print(f"\n[screenlink] >>> NEW PAIRING CODE: {code} <<<  (single use, valid {sv.pairing_ttl_s // 60} min;"
               " older codes no longer work)", flush=True)
         _set_console_title(f"ScreenLink - pairing code {code}")
-        if share_base:
-            print(f"[screenlink]     one-click link: {quick_link(share_base, code)}", flush=True)
-            host.set_share_info(quick_link(share_base, code), code, sv.pairing_ttl_s)
+        if share["base"]:
+            print(f"[screenlink]     one-click link: {quick_link(share['base'], code)}", flush=True)
+            host.set_share_info(url=quick_link(share["base"], code), code=code)
     auth.on_new_code = new_code
-    if share_base and auth.pairing_code:
-        host.set_share_info(quick_link(share_base, auth.pairing_code), auth.pairing_code, sv.pairing_ttl_s)
+    share: dict[str, Any] = {"base": share_base}
+    if is_share:
+        ips = _lan_ips()
+        host.set_share_info(url=quick_link(share_base, auth.pairing_code) if share_base else "",
+                            code=auth.pairing_code, ttl_s=sv.pairing_ttl_s, port=sv.port,
+                            ip=ips[0] if ips else None, base=share_base, others=ips[1:], network=_network_label())
+
+    async def watch_network() -> None:
+        """Follow LAN address changes (Wi-Fi switch, DHCP renewal, cable unplugged)."""
+        while True:
+            await asyncio.sleep(5)
+            ips = await asyncio.get_running_loop().run_in_executor(None, _lan_ips)
+            ip = ips[0] if ips else None
+            base = f"{scheme}://{ip}:{sv.port}/" if ip else None
+            if base == share["base"]:
+                continue
+            share["base"] = base
+            if base:
+                print(f"\n[screenlink] Network changed. New address: {base}\n"
+                      f"[screenlink]     one-click link: {quick_link(base, auth.pairing_code)}", flush=True)
+            else:
+                print("\n[screenlink] Network disconnected: no Wi-Fi/LAN address. Waiting for it to come back...",
+                      flush=True)
+            label = await asyncio.get_running_loop().run_in_executor(None, _network_label)
+            host.set_share_info(url=quick_link(base, auth.pairing_code) if base else "", ip=ip, base=base,
+                                others=ips[1:], network=label if base else "disconnected")
     if auth.pairing_code:
         _set_console_title(f"ScreenLink - pairing code {auth.pairing_code}")
 
@@ -389,12 +430,16 @@ def cmd_serve(a: argparse.Namespace) -> int:
             await runner.cleanup()
             raise SystemExit(f"cannot listen on {sv.host}:{sv.port}: {e}\n"
                              f"Is ScreenLink already running? Try another port with --port.") from None
-        renewer = asyncio.get_running_loop().create_task(renew_pairing_codes())
+        loop = asyncio.get_running_loop()
+        background = [loop.create_task(renew_pairing_codes())]
+        if is_share:
+            background.append(loop.create_task(watch_network()))
         try:
             while True:
                 await asyncio.sleep(3600)
         finally:
-            renewer.cancel()
+            for task in background:
+                task.cancel()
             await runner.cleanup()
 
     try:

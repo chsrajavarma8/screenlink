@@ -25,10 +25,10 @@ from typing import Callable
 
 from ..config import StreamConfig
 from .change_detect import dirty_rect_raw, scale_rect, should_send_full
-from .encoder import FORMAT_IDS, encode
+from .encoder import FORMAT_IDS, encode_region
 from .grabber import BaseGrabber, Frame, Monitor
 from .pacer import FramePacer
-from .scaler import output_size, render_region
+from .scaler import output_size
 
 log = logging.getLogger(__name__)
 
@@ -255,8 +255,7 @@ class ClientEncoder:
             rect = scale_rect(src_rect, sw, sh, fw, fh)
             if should_send_full(rect, fw, fh):
                 rect = None
-        img = render_region(frame.data, sw, sh, fw, fh, rect)
-        payload = encode(img, s.format, quality)
+        payload = encode_region(frame.data, sw, sh, fw, fh, rect, s.format, quality)
         self._prev_raw = frame.data
         self._prev_dims = dims
         if rect is None:

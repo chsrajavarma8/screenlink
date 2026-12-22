@@ -115,8 +115,9 @@ def test_host_forwards_share_info_to_ui(cfg):
             self.calls.append(kw)
 
     h = make_synthetic_host(cfg)
-    h.set_share_info("http://x/#code=111111", "111111", 300)   # before the UI exists: stored
-    assert h.share_info == {"url": "http://x/#code=111111", "code": "111111", "ttl_s": 300}
+    h.set_share_info(url="http://x/#code=111111", code="111111", ttl_s=300, ip="192.168.1.5", port=8765)
+    assert h.share_info["code"] == "111111" and h.share_info["ip"] == "192.168.1.5"  # stored before the UI exists
     h.ui = UI()
-    h.set_share_info("http://x/#code=222222", "222222", 300)
-    assert h.ui.calls[-1]["code"] == "222222"
+    h.set_share_info(url="http://x/#code=222222", code="222222")   # partial update keeps the other keys
+    assert h.ui.calls[-1]["code"] == "222222" and h.ui.calls[-1]["ip"] == "192.168.1.5"
+    assert h.ui.calls[-1]["port"] == 8765

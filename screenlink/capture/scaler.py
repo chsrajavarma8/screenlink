@@ -82,6 +82,8 @@ def scale_image(img: Image.Image, size: tuple[int, int]) -> Image.Image:
     tw, th = size
     for f in (2, 3, 4):
         if sw // f == tw and sh // f == th:
+            if sw % f or sh % f:
+                img = img.crop((0, 0, tw * f, th * f))
             return img.reduce(f)
     return img.resize(size, _filter(sw, tw))
 
@@ -109,7 +111,10 @@ def render_region(data: bytes, src_w: int, src_h: int, out_w: int, out_h: int,
             k = f
     if k:  # exact integer reduce: crop the matching source block and reduce it
         if full:
-            return to_image(data, src_w, src_h).reduce(k)
+            img = to_image(data, src_w, src_h)
+            if src_w % k or src_h % k:  # reduce() rounds up; keep exactly out_w x out_h
+                img = img.crop((0, 0, out_w * k, out_h * k))
+            return img.reduce(k)
         crop = np.ascontiguousarray(_bgra(data, src_w, src_h)[y * k:(y + h) * k, x * k:(x + w) * k])
         return to_image(crop.tobytes(), w * k, h * k).reduce(k)
 
@@ -156,6 +161,41 @@ def _render_cv2(data, src_w, src_h, out_w, out_h, x, y, w, h, full, sx, sy) -> I
                          borderMode=cv2.BORDER_REPLICATE)
     out = cv2.cvtColor(out, cv2.COLOR_BGRA2RGB)
     return Image.frombuffer("RGB", (w, h), out.tobytes(), "raw", "RGB", 0, 1)
+
+
+def render_region_bgr(data: bytes, src_w: int, src_h: int, out_w: int, out_h: int,
+                      rect: Rect | None = None) -> np.ndarray | None:
+    """OpenCV-only twin of :func:`render_region` that returns a contiguous BGR array
+    (what ``cv2.imencode`` wants), skipping the RGB/PIL round trip. ``None`` when
+    OpenCV is unavailable or the case is better served by the Pillow path."""
+    if cv2 is None:
+        return None
+    x, y, w, h = rect if rect is not None else (0, 0, out_w, out_h)
+    full = rect is None or (x == 0 and y == 0 and w == out_w and h == out_h)
+    arr = _bgra(data, src_w, src_h)
+    if out_w == src_w and out_h == src_h:
+        sub = arr if full else arr[y:y + h, x:x + w]
+        return cv2.cvtColor(sub, cv2.COLOR_BGRA2BGR)
+    for k in (2, 3, 4):
+        if src_w // k == out_w and src_h // k == out_h:
+            sub = arr[: out_h * k, : out_w * k] if full else arr[y * k:(y + h) * k, x * k:(x + w) * k]
+            return cv2.cvtColor(cv2.resize(sub, (w, h), interpolation=cv2.INTER_AREA), cv2.COLOR_BGRA2BGR)
+    sx, sy = src_w / out_w, src_h / out_h
+    linear = sx <= 2.0 and sy <= 2.0
+    if full:
+        out = cv2.resize(arr, (out_w, out_h), interpolation=cv2.INTER_LINEAR if linear else cv2.INTER_AREA)
+        return cv2.cvtColor(out, cv2.COLOR_BGRA2BGR)
+    if not linear:
+        return None
+    x0 = max(0, math.floor(x * sx) - 2)
+    y0 = max(0, math.floor(y * sy) - 2)
+    x1 = min(src_w, math.ceil((x + w) * sx) + 2)
+    y1 = min(src_h, math.ceil((y + h) * sy) + 2)
+    m = np.array([[sx, 0.0, (x + 0.5) * sx - 0.5 - x0],
+                  [0.0, sy, (y + 0.5) * sy - 0.5 - y0]], dtype=np.float64)
+    out = cv2.warpAffine(arr[y0:y1, x0:x1], m, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                         borderMode=cv2.BORDER_REPLICATE)
+    return cv2.cvtColor(out, cv2.COLOR_BGRA2BGR)
 
 
 def accelerator() -> str:

@@ -167,7 +167,10 @@ def test_panic_stops_recording(cfg):
             await request(ws, "record.start", 1)
             await asyncio.sleep(0.3)
             h.host.panic("test")
-            await asyncio.sleep(0.3)
+            for _ in range(50):  # the stop runs on the event loop; give it up to 5 s on a slow machine
+                if not h.host.recorder.active:
+                    break
+                await asyncio.sleep(0.1)
             assert not h.host.recorder.active
             assert h.host.recordings.list()[0]["status"] == "complete"
     run(t())

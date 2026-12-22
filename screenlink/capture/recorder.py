@@ -36,9 +36,9 @@ from typing import Any, Callable, Iterator
 
 from PIL import Image
 
-from .encoder import encode
+from .encoder import encode_region
 from .grabber import Frame
-from .scaler import output_size, render_region, to_image
+from .scaler import output_size, to_image
 import builtins
 
 log = logging.getLogger(__name__)
@@ -231,6 +231,7 @@ class SessionRecorder:
         self.store = store
         self.min_free_mb = min_free_mb
         self._task: asyncio.Task | None = None
+        self._stop_requested = False
         self._video: io.BufferedWriter | None = None
         self._index: io.TextIOWrapper | None = None
         self._events: io.TextIOWrapper | None = None
@@ -341,6 +342,10 @@ class SessionRecorder:
         if self._task is None:
             return None
         self._stop_reason = reason
+        # The flag ends the loop even when the cancellation is lost: on Python 3.10,
+        # asyncio.wait_for swallows a cancel that races with its inner wait finishing,
+        # which happens all the time with frames arriving at 30-60 FPS.
+        self._stop_requested = True
         self._task.cancel()
         try:
             await self._task
@@ -406,12 +411,13 @@ class SessionRecorder:
         capture.slot.register(loop, ev)
         capture.subscribe()
         self._stop_reason = "complete"
+        self._stop_requested = False
         last_v = capture.slot.version
         last_t = -1.0
         min_gap = 1.0 / fps
         next_meta = time.monotonic() + self.META_EVERY_S
         try:
-            while True:
+            while not self._stop_requested:
                 if self.elapsed() >= limits.max_seconds:
                     self._stop_reason = "complete (time limit)"
                     break
@@ -427,7 +433,7 @@ class SessionRecorder:
                         log.error("RECORDING stopped: disk almost full")
                         self._stop_reason = "stopped (disk full)"
                         break
-                if frame is None:
+                if frame is None or self._stop_requested:
                     continue
                 skipped = v - last_v - 1 if last_v else 0
                 last_v = v
@@ -439,7 +445,7 @@ class SessionRecorder:
                 t0 = time.perf_counter()
                 data, (w, h) = await loop.run_in_executor(executor, self._encode, frame, scale, jpeg_q)
                 enc_ms = (time.perf_counter() - t0) * 1000.0
-                if self._video is None or self._index is None:
+                if self._video is None or self._index is None or self._stop_requested:
                     break
                 self._video.write(data)
                 self._index.write(json.dumps({"o": self._offset, "n": len(data), "t": round(t, 4)}) + "\n")
@@ -471,8 +477,7 @@ class SessionRecorder:
     @staticmethod
     def _encode(frame: Frame, scale: float, quality: int) -> tuple[bytes, tuple[int, int]]:
         ow, oh = output_size(frame.width, frame.height, scale)
-        img = render_region(frame.data, frame.width, frame.height, ow, oh)
-        return encode(img, "jpeg", quality), (ow, oh)
+        return encode_region(frame.data, frame.width, frame.height, ow, oh, None, "jpeg", quality), (ow, oh)
 
 
 # ---------------------------------------------------------------------------

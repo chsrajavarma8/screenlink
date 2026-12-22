@@ -1,6 +1,6 @@
 # Technical audit and roadmap
 
-The audit covers ScreenLink as of the start of the 1.1 work (December 2026). Security findings are in [SECURITY_AUDIT.md](SECURITY_AUDIT.md); this document covers everything else.
+The audit covers ScreenLink as of the work leading to the 1.0.0 release (December 2026). Security findings are in [SECURITY_AUDIT.md](SECURITY_AUDIT.md); this document covers everything else.
 
 ## 1. What the project is
 
@@ -48,7 +48,7 @@ The suite went from 131 to 147 automated tests, and every fix above has a test. 
 
 ## 4. Deliberately out of scope
 
-The 1.1 brief also described a hosted screen-recording SaaS: user accounts, teams, a recordings database, webcam and microphone recording, and S3/R2 storage. The project owner chose to keep ScreenLink a **self-hosted remote desktop**, so these were not built. They would add a database, a password store and cloud credentials to a tool whose security model depends on having none. Recording is included as a host-side feature: video only, stored locally.
+An earlier brief also described a hosted screen-recording SaaS: user accounts, teams, a recordings database, webcam and microphone recording, and S3/R2 storage. The project owner chose to keep ScreenLink a **self-hosted remote desktop**, so these were not built. They would add a database, a password store and cloud credentials to a tool whose security model depends on having none. Recording is included as a host-side feature: video only, stored locally.
 
 ## 5. Roadmap
 

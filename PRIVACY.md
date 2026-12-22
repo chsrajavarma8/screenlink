@@ -24,11 +24,16 @@ ScreenLink is self-hosted software. There is no ScreenLink company server, accou
 | Clipboard text | Sent between the two computers only when you press a clipboard button or turn on sync | Not stored |
 | Connection log | The terminal window (IP address, connect and disconnect times, recording start and stop) | Not written to disk unless you redirect it |
 
+## What ScreenLink changes on your computer
+
+- **Windows Firewall, only with your consent.** On a *Public* network, `share` asks once through the Windows Yes/No (UAC) prompt to add an inbound rule named `ScreenLink-TCP-<port>` for its port. Without your click nothing changes. Remove it any time in Windows Defender Firewall → Inbound Rules, or with `netsh advfirewall firewall delete rule name=ScreenLink-TCP-8765`.
+- **Your clipboard, only when you click.** **Copy IP**, **Copy address** and **Copy link** in the ScreenLink window put that text on your clipboard.
+
 ## Your controls
 
 - **Allow / Deny:** nobody connects without your click. Choose **Allow view only** to share without giving control.
 - **Lock remote input (view only)** from the toolbar, or start with `--view-only`.
-- **Stop** (or `Ctrl+Alt+Shift+Q`): disconnects everyone, stops recording and invalidates all pairing codes and tokens.
+- **Stop sharing** (or `Ctrl+Alt+Shift+Q`): disconnects everyone, stops recording and invalidates all session tokens. Nobody can connect until you click **Resume sharing**, which issues a new pairing code.
 - **Recordings → Delete** removes a recording and all its files (video, index, telemetry and exports) right away. `recording.enabled: false` turns recording off completely.
 - **Delete everything:** stop ScreenLink and delete `~/.screenlink/` and `~/ScreenLinkTransfers/`. Nothing else is stored.
 

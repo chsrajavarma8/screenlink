@@ -1,11 +1,12 @@
 # ScreenLink
 
-**A self-hosted remote desktop in your browser.** Run one command on your computer, and the person you trust opens a link: they see your screen at up to 60 FPS and, after you click **Allow**, can use your mouse and keyboard. No account, no cloud, nothing to install on their side.
+**A self-hosted remote desktop in your browser.** Start ScreenLink on your computer and send one link to the person you trust. They open it on a phone, tablet or computer on the same Wi-Fi and see your screen live at up to 60 FPS. After you click **Allow**, they can use your mouse and keyboard. No account, no cloud, nothing to install on their side.
 
 [![CI](https://github.com/chsrajavarma8/screenlink/actions/workflows/ci.yml/badge.svg)](https://github.com/chsrajavarma8/screenlink/actions/workflows/ci.yml)
 [![Security](https://github.com/chsrajavarma8/screenlink/actions/workflows/security.yml/badge.svg)](https://github.com/chsrajavarma8/screenlink/actions/workflows/security.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
+[![Latest release](https://img.shields.io/github/v/release/chsrajavarma8/screenlink)](https://github.com/chsrajavarma8/screenlink/releases/latest)
 
 ![The ScreenLink viewer: the remote screen fills the window, with a floating toolbar](site/img/stream.webp)
 
@@ -13,65 +14,80 @@
 
 ## Contents
 
-- [Features](#features)
-- [Screenshots](#screenshots)
-- [Download for Windows (ScreenLink.exe)](#download-for-windows-screenlinkexe)
-- [Requirements](#requirements)
-- [Installation](#installation)
-- [Quick start](#quick-start)
-- [Using the web UI](#using-the-web-ui)
-- [Recordings](#recordings)
-- [Configuration](#configuration)
-- [Deployment](#deployment)
-- [Architecture](#architecture)
-- [Development](#development)
-- [Troubleshooting](#troubleshooting)
-- [Security](#security)
-- [Roadmap](#roadmap)
-- [Contributing, support and license](#contributing-support-and-license)
-- [Terms, privacy and contact](#terms-privacy-and-contact)
+1. [The idea](#the-idea)
+2. [Features](#features)
+3. [Screenshots](#screenshots)
+4. [Platforms and requirements](#platforms-and-requirements)
+5. [Windows: ScreenLink.exe](#windows-screenlinkexe)
+6. [Install from source (Windows, macOS, Linux)](#install-from-source-windows-macos-linux)
+7. [Start sharing](#start-sharing)
+8. [Find your IP address](#find-your-ip-address)
+9. [Connect from another device](#connect-from-another-device)
+10. [Using the viewer on a phone or tablet](#using-the-viewer-on-a-phone-or-tablet)
+11. [Remote control](#remote-control)
+12. [Streaming quality and speed](#streaming-quality-and-speed)
+13. [Recordings](#recordings)
+14. [Security and privacy](#security-and-privacy)
+15. [Firewall](#firewall)
+16. [Troubleshooting](#troubleshooting)
+17. [Configuration](#configuration)
+18. [Build and development](#build-and-development)
+19. [Known limitations](#known-limitations)
+20. [License, terms and contact](#license-terms-and-contact)
+
+## The idea
+
+ScreenLink is a remote desktop that you run yourself:
+
+- **Self-hosted.** One program runs on the computer being shared. Viewers only need a web browser.
+- **Local first.** It is built for the same Wi-Fi or LAN. It never opens itself to the internet.
+- **Consent first.** Every connection needs a single-use pairing code **and** your click on **Allow**. You choose control or view only, and you can stop everything with one click.
+- **Private.** No accounts, no telemetry, no servers of ours: nothing leaves your network.
 
 ## Features
 
-- **Low-latency streaming.** 30, 60 or custom FPS. Only changed regions are sent, slow viewers skip frames instead of lagging, and quality adapts automatically. In our tests on a 1920×1200 laptop: about 60 FPS, 10–15 ms from screen to browser ([benchmarks](docs/BENCHMARK.md)).
-- **Full remote control.** Mouse, scroll, drag, every key and shortcut. An **on-screen keyboard** with sticky modifiers and 28 one-tap shortcuts works on phones and tablets.
-- **Window management.** List, focus, snap to 15 layouts, tile, move between monitors, switch virtual desktops.
+- **Fast streaming.** 30 or 60 FPS (or any value 1–240). Only the changed parts of the screen are sent, and identical frames are skipped. Quality adapts automatically when the network or computer is busy. A slow viewer drops frames instead of lagging behind.
+- **Up to native resolution.** Choose **Sharp** for full resolution with crisp text, or a smaller size for speed (100 %, 75 %, 50 %, 33 %, 25 % or a custom size).
+- **One-click connect.** A link with the pairing code built in, a **QR code** for phones, and **Copy IP / Copy address / Copy link** buttons in the host window.
+- **Full remote control.** Mouse, double-click, right-click, scroll, drag, every key and shortcut, and an on-screen keyboard with sticky modifiers and 28 one-tap shortcuts.
+- **Made for phones too.** Tap to click, long-press to right-click, two-finger scroll, pinch to zoom, drag to pan. The toolbar hides itself while you work.
+- **Window management.** List, focus, snap, tile, move between monitors, switch virtual desktops.
+- **Files and clipboard.** Drag-and-drop file transfer with SHA-256 checks; clipboard sync in the direction you choose.
 - **Recordings.** Four quality presets, pause/resume, a library with search, rename and delete, a built-in player, and export to MP4 or WebM.
-- **Files and clipboard.** Drag-and-drop transfer with SHA-256 integrity checks; clipboard sync in the direction you choose.
 - **Macros and layouts.** Record and replay steps; save and restore window arrangements.
-- **Consent built in.** An Allow / Deny popup for every connection, a view-only mode enforced by the server, a visible recording sign, and an emergency-stop hotkey.
-- **Private by design.** Listens only on your own computer by default. No telemetry, no accounts, no third-party servers.
+- **Safety built in.** Allow / Deny popup, server-enforced view-only mode, a visible recording sign, an emergency stop with **Resume sharing**, and an emergency hotkey.
 
 ## Screenshots
 
-| Recordings library | Built-in player | On a phone |
+| Connect | Recordings | On a phone |
 |---|---|---|
-| ![Recordings dialog](site/img/recordings.webp) | ![Recording player](site/img/player.webp) | ![Phone with keyboard](site/img/mobile-keyboard.webp) |
+| ![Connect screen](site/img/connect.webp) | ![Recordings dialog](site/img/recordings.webp) | ![Phone with keyboard](site/img/mobile-keyboard.webp) |
 
 All screenshots use the built-in synthetic test screen.
 
-## Download for Windows (ScreenLink.exe)
+## Platforms and requirements
+
+| | |
+|---|---|
+| **Host** (the shared computer) | Windows 10 or 11 (best supported, with a ready-made `ScreenLink.exe`); macOS 12+ or Linux with X11 from source, with Python 3.10 or newer |
+| **Viewer** | Any recent Chrome, Edge, Firefox or Safari on Windows, macOS, Linux, Android, iPhone or iPad. Nothing to install |
+| **Network** | Both devices on the same Wi-Fi or LAN |
+| **Optional, from source** | `dxcam` (Windows, much faster capture) and `opencv-python-headless` (faster scaling and JPEG encoding, WebM export). Both are included in `ScreenLink.exe`. `ffmpeg` on PATH for MP4 export |
+
+Per-OS details (macOS permissions, Linux packages, Wayland limits): [docs/PLATFORMS.md](docs/PLATFORMS.md).
+
+## Windows: ScreenLink.exe
 
 No Python needed.
 
 1. Download **`ScreenLink.exe`** from the [latest release](https://github.com/chsrajavarma8/screenlink/releases/latest).
-2. Double-click it. If Windows SmartScreen warns about an unknown publisher, click **More info → Run anyway** (the program is open source but not code-signed).
-3. A **share window** opens with a one-click link, a **Copy link** button and a QR code. Send the link (or let them scan the QR code on a phone): it connects with no code to type. On a Public Wi-Fi, click **Yes** once when Windows asks to open the firewall.
-4. When they connect, click **Allow control**, **Allow view only** or **Deny**. Close the window to stop sharing.
+2. Double-click it. If Windows SmartScreen warns about an unknown publisher, click **More info → Run anyway**. The program is open source but not code-signed.
+3. The **ScreenLink window** opens with your IP address, a one-click link and a QR code (see [Start sharing](#start-sharing)). A console window shows the same information and a log.
+4. To stop, close the console window.
 
-`ScreenLink.exe` takes the same options as the Python command, for example `ScreenLink.exe share --view-only`, `ScreenLink.exe serve` (this computer only) or `ScreenLink.exe --help`. Each release also lists the file's SHA-256 checksum in `SHA256SUMS.txt`.
+`ScreenLink.exe` accepts the same commands and options as the Python version, for example `ScreenLink.exe share --view-only`, `ScreenLink.exe serve` (this computer only), `ScreenLink.exe about` or `ScreenLink.exe --help`. Each release lists checksums in `SHA256SUMS.txt`.
 
-## Requirements
-
-| | |
-|---|---|
-| Host (shared computer) | Windows 10/11, macOS 12+, or Linux with X11; Python 3.10 or newer |
-| Viewer | Any recent Chrome, Edge, Firefox or Safari (desktop, Android, iOS) |
-| Optional | `dxcam` (Windows, much faster capture), `opencv-python-headless` (fast scaling, WebM export), `ffmpeg` on PATH (MP4 export) |
-
-Per-OS details (macOS permissions, Linux packages, Wayland limits): [docs/PLATFORMS.md](docs/PLATFORMS.md).
-
-## Installation
+## Install from source (Windows, macOS, Linux)
 
 ```bash
 git clone https://github.com/chsrajavarma8/screenlink.git
@@ -81,86 +97,146 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-Or install it as a package with the `screenlink` command: `pip install .` (or `pip install ".[fast]"` for the optional accelerators).
+Or install it as a package that provides the `screenlink` command: `pip install .` (or `pip install ".[fast]"` for the optional accelerators).
 
-The optional packages make a big difference (1920×1200 laptop):
+On Windows you can skip activating the environment and run `.venv\Scripts\python -m screenlink …` directly, or double-click **`share-lan.bat`**.
 
-| Stage | Without | With |
-|---|---|---|
-| Capture (Windows) | mss/GDI ≈ 33 ms | dxcam/DXGI ≈ 2–4 ms |
-| 75 % resize | Pillow ≈ 19 ms | OpenCV ≈ 5 ms |
+## Start sharing
 
-## Quick start
-
-### On this computer (try it out)
-
-```bash
-python -m screenlink serve
-```
-
-Open the printed `http://127.0.0.1:8765/#token=…` link. The token sits in the `#fragment`, so it is never sent to the server or written to logs.
-
-### Share with someone on the same Wi-Fi
-
-1. Run `python -m screenlink share`, or on Windows double-click **`share-lan.bat`**. Add `--view-only` if they should only watch, or `--fps 60` for smoother motion.
-2. Windows Firewall: on a *Public* network, ScreenLink asks once (a Windows **Yes / No** prompt) to open its port for Private and Public networks. If Windows shows its own firewall popup instead, click **Allow** with both boxes ticked. `share --add-firewall-rule` opens the port on any network; `--no-firewall-rule` never touches the firewall.
-3. A share window (and the terminal) shows what to send:
-   - **fastest:** a one-click link with the code built in, for example `http://192.168.1.20:8765/#code=482913`, also as a QR code for phones;
-   - or the address plus the 6-digit **pairing code**: single use, valid for 5 minutes, renewed automatically.
-4. They open the link (or open the address, type the code and click **Connect**).
-5. **A popup appears on your screen:** *"192.168.x.x wants to control this computer"*.
-   - Choose **Allow control** (Alt+C), **Allow view only** (Alt+V) or **Deny** (Esc).
-   - No answer within 30 seconds means Deny.
-
-While connected, **Ctrl+Alt+Shift+Q** disconnects everyone and invalidates every code. **Ctrl+C** stops sharing.
-
-Sharing works on *Public* and *Private* networks. On a Public network anyone on the same Wi-Fi can open the page, but they still need the pairing code **and** your click on **Allow**. Some public or guest Wi-Fi blocks devices from reaching each other; then use a phone hotspot. Plain `http` is not encrypted, so only share on networks you trust (or enable [TLS](#deployment)).
-
-### Over the internet
-
-Don't open a port on your router. Use a VPN or an SSH tunnel so ScreenLink still looks local. See [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md#reaching-a-friend-outside-your-network).
-
-### Other commands
-
-| Command | What it does |
+| What you want | Command |
 |---|---|
-| `serve` | Run the host (default) |
-| `share` | Share on the LAN and print what to send |
-| `monitors`, `windows` | List monitors and windows |
-| `bench-local` | Capture + encode benchmark, no network |
-| `client`, `bench` | Python client; 30 vs 60 FPS benchmark against a running host |
+| Share with a device on the same Wi-Fi | `python -m screenlink share` (or double-click `ScreenLink.exe` / `share-lan.bat`) |
+| Let them only watch | `python -m screenlink share --view-only` |
+| Smoother motion | `python -m screenlink share --fps 60` |
+| Try it on this computer only | `python -m screenlink serve`, then open the printed `http://127.0.0.1:8765/#token=…` link |
+| Everything else | `python -m screenlink --help`, `python -m screenlink share --help` |
 
-`python -m screenlink <command> -h` lists every flag.
+When sharing starts, the **ScreenLink window** opens on your screen:
 
-## Using the web UI
+- **IP ADDRESS, PORT, ADDRESS** of this computer, with **Copy IP** and **Copy address**;
+- **NETWORK**: the Wi-Fi name and whether Windows treats it as Private or Public;
+- a **one-click link** with **Copy link**, a **QR code**, and the 6-digit **pairing code**;
+- who is **CONNECTED** and with which rights;
+- **Stop sharing** / **Resume sharing**, and **Hide**.
 
-The remote screen fills the window. A small floating toolbar at the top (bottom on phones) holds everything. A few seconds after you connect it slides out of the way so nothing covers the remote screen; move the pointer to the top edge, or tap the small handle (at the bottom on phones), to bring it back.
+The window minimizes itself while someone is connected, so it never covers what you share. It comes back when they leave. If your Wi-Fi changes (another network, a new address, a cable unplugged), the window and the terminal update automatically.
 
-- **Status**: Live or Watching, current FPS and delay.
-- **30 | 60** FPS and **Smooth / Balanced / Sharp** quality.
-- **Control**: turns your mouse and keyboard on or off for the remote computer.
-- **Keys**: opens the on-screen keyboard.
-  - Every key, including F1–F12, Win and Menu.
-  - Tap Ctrl / Shift / Alt / Win once to hold it for the next key, twice to lock it.
-  - **Shortcuts** tab: 28 one-tap combos (Alt+Tab, Win+D, Win+R, Ctrl+Shift+Esc …) plus custom combos.
-  - **Type text** tab: any text, including other languages and emoji.
-- **Physical keyboard** works anywhere on the page. Browsers reserve a few combos (Win, Alt+Tab, Ctrl+W); press **Full screen** in Chrome or Edge to send those too. Ctrl+Alt+Del can't be sent by any app on Windows; use Ctrl+Shift+Esc for Task Manager.
-- **More** opens dialogs only when you need them: windows and desktops, clipboard, files, macros and layouts, display settings, recordings, screenshot, performance overlay.
-- **Disconnect** logs you out; **Stop** is the emergency stop.
+## Find your IP address
 
-View-only viewers see only the watch controls, and the server rejects everything else.
+You don't need to look it up: it's the big **IP ADDRESS** in the ScreenLink window, and it's printed in the terminal (for example `192.168.0.105`). ScreenLink picks the address of the network adapter that actually carries your traffic and lists other adapters (VPN, virtual machines) separately as "other addresses".
+
+To check it yourself: on Windows run `ipconfig` and look for **IPv4 Address** under your Wi-Fi or Ethernet adapter; on macOS, System Settings → Wi-Fi → Details; on Linux, `ip -4 addr`.
+
+## Connect from another device
+
+The other device must be on the **same Wi-Fi or LAN**.
+
+1. **Fastest:** send them the one-click link (**Copy link**), or let them scan the **QR code** with their phone camera. It opens and connects straight away. The pairing code is built into the link, so there is nothing to type.
+2. **Or:** they open the address (for example `http://192.168.0.105:8765`) in a browser and type the 6-digit pairing code.
+3. **On your screen** a popup asks: *"192.168.x.x wants to control this computer"*. Choose **Allow control** (Alt+C), **Allow view only** (Alt+V) or **Deny** (Esc). No answer within 30 seconds means Deny.
+
+Each code works **once** and expires after **5 minutes**. A new one appears automatically after each connection, in the window, its title and the terminal. Always send the newest one.
+
+**Stop sharing** (or **Ctrl+Alt+Shift+Q** anywhere) disconnects everyone at once. Nobody can connect again until you click **Resume sharing** (or press Enter in the ScreenLink console), which gives you a fresh code.
+
+## Using the viewer on a phone or tablet
+
+The remote screen fills the display in portrait or landscape. The toolbar slides away a few seconds after you connect; tap the small handle at the bottom to bring it back.
+
+| Gesture | Does |
+|---|---|
+| Tap | Left click (tap twice quickly for a double-click) |
+| Long-press | Right click (with a short vibration where supported) |
+| Drag with one finger | Left-button drag: select text, move windows |
+| Two-finger drag | Scroll |
+| Pinch | Zoom in to see small text, then move the picture with two fingers. **Reset zoom** shows the whole screen again |
+
+**Keys** opens the on-screen keyboard with every key, including Ctrl, Alt, Shift, Win, Esc and F1–F12. Tap a modifier once to hold it for the next key, twice to lock it. The **Shortcuts** tab has 28 one-tap combos (Alt+Tab, Win+D, Ctrl+Shift+Esc …), and **Type text** sends whole sentences, including other languages and emoji.
+
+View-only viewers can still pinch to zoom and pan; they just can't send input.
+
+## Remote control
+
+On a computer the viewer works like a local screen:
+
+- mouse move, left/middle/right click, double-click, scroll wheel, drag;
+- the physical keyboard works anywhere on the page, with every shortcut. Browsers keep a few combos for themselves (Win, Alt+Tab, Ctrl+W): press **Full screen** in Chrome or Edge to send those too. Ctrl+Alt+Del can't be sent by any app on Windows; use Ctrl+Shift+Esc for Task Manager;
+- **Control** in the toolbar turns your input on or off; **More → Lock remote input** makes the session view-only;
+- keys are released automatically when the window loses focus or the connection drops, so nothing stays stuck. **Release stuck keys** on the keyboard panel forces it.
+
+The toolbar's **More** menu has windows and desktops, clipboard, files, macros and layouts, display settings, recordings, screenshot and a performance overlay. **Disconnect** logs you out; the red **Stop** is the emergency stop for everyone.
+
+## Streaming quality and speed
+
+Pick in the toolbar, any time:
+
+| Choice | Resolution | Best for |
+|---|---|---|
+| **Smooth** | 50 %, JPEG q55 | Wi-Fi, phones, lots of motion |
+| **Balanced** (default) | 75 %, JPEG q72 | Most use |
+| **Sharp** | 100 % (native), JPEG q90 with full-colour text | Reading small text, wired or fast Wi-Fi |
+
+**30 | 60** sets the frame rate. **More → Display settings** offers exact resolution (up to native, or a custom size), image quality, format (JPEG, WebP, PNG), which monitor, "send only changed areas", and "lower quality automatically when lagging".
+
+Measured on a 1920×1200 Windows laptop with the included accelerators (`python -m screenlink bench-local`):
+
+| Preset | 60 FPS reached | Capture | Encode (avg) |
+|---|---|---|---|
+| Smooth | 60 | 2.2 ms | 4.9 ms |
+| Balanced | 60 | 2.4 ms | 9.3 ms |
+| Sharp (native) | 60 | 2.1 ms | 10.0 ms |
+
+Run the same benchmark on your own computer to see what it can sustain. 2K and 4K screens stream at native resolution, but each frame costs roughly 2–4× more to encode and send; use **Balanced** or 30 FPS there if the picture stutters. Real-world speed also depends on your Wi-Fi.
 
 ## Recordings
 
 Open **More → Recordings** (controllers only).
 
-- **Record on the host**: pick a name and quality (Low, Balanced, High, Ultra), then Start. Pause, resume, **Stop & save** or **Discard**. A red **Recording your screen** sign with a Stop button stays on top of the host's screen the whole time.
-- **Record on this device**: records what you see in your own browser (WebM), without storing anything on the host.
-- **Library**: search, sort (newest, oldest, longest, largest, name), rename, delete, and a storage meter.
-- **Player**: play/pause, timeline, ±5 s, speed 0.25×–4×, full screen, download. Long recordings stream in chunks.
-- **Export**: MP4 (H.264) if `ffmpeg` is on PATH, otherwise WebM (VP8) through OpenCV.
+- **Record on the host:** pick a name and quality (Low, Balanced, High, Ultra), then Start. Pause, resume, **Stop & save** or **Discard**. A red **Recording your screen** sign with a Stop button stays on top of the host's screen the whole time.
+- **Record on this device:** records what you see in your own browser (WebM), without storing anything on the host.
+- **Library:** search, sort (newest, oldest, longest, largest, name), rename, delete, and a storage meter.
+- **Player:** play/pause, timeline, ±5 s, speed 0.5×–4×, full screen, download.
+- **Export:** MP4 (H.264) if `ffmpeg` is on PATH, otherwise WebM (VP8) through OpenCV.
 
-Recordings are stored in `~/.screenlink/recordings/` (see [PRIVACY.md](PRIVACY.md)). Old recordings are removed after `retention_days` (30), the total is capped at `max_total_mb` (10 GB), and recording refuses to start when the disk is nearly full. A recording interrupted by a crash is recovered on the next start.
+Recordings are stored in `~/.screenlink/recordings/`. Old recordings are removed after `retention_days` (30), the total is capped at `max_total_mb` (10 GB), and recording refuses to start when the disk is nearly full. A recording interrupted by a crash is recovered on the next start.
+
+## Security and privacy
+
+- **Two locks on every connection:** a single-use, 5-minute pairing code (or the long access token) **and** your click on **Allow**.
+- **Rights enforced by the server:** view-only sessions can only watch. Input, files, clipboard, recordings, macros, settings and the window list are refused for them on every message and REST endpoint.
+- **Disconnect revokes the session**, and **Stop sharing** disconnects everyone, stops recording and revokes every session token.
+- **Rate limiting** on codes and tokens, strict security headers (CSP, frame denial) and a WebSocket Origin check.
+- **Nothing sensitive in logs:** the one-click link and the local link carry the code or token in the `#fragment`, which browsers never send to the server.
+- **No telemetry, no accounts, no internet access.** Recordings, screenshots and files stay on your computer.
+
+Details: [SECURITY.md](SECURITY.md) (report a vulnerability privately), [Privacy Policy](PRIVACY.md), [threat model](docs/THREAT_MODEL.md), [security audit](docs/SECURITY_AUDIT.md).
+
+## Firewall
+
+ScreenLink listens on TCP port **8765** (change it with `--port`).
+
+- **Windows, Public network:** `share` asks **once** through the normal Windows Yes/No prompt to add the inbound rule `ScreenLink-TCP-8765` for Private and Public networks. Nothing changes without your click. `--no-firewall-rule` skips this.
+- **Windows, Private network:** if Windows shows its own "allow access" popup, click **Allow**. `share --add-firewall-rule` adds the rule on any network.
+- **Remove the rule:** Windows Defender Firewall → Advanced settings → Inbound Rules, or `netsh advfirewall firewall delete rule name=ScreenLink-TCP-8765` in an Administrator terminal.
+- **macOS / Linux:** allow incoming connections for Python when asked, or open the port in `ufw`/`firewalld`.
+
+On a Public network anyone on the same Wi-Fi can open the page, but they still need the code and your **Allow**. Plain `http` is not encrypted: only share on networks you trust, or use [TLS](#advanced-encryption-remote-access-and-run-at-login).
+
+## Troubleshooting
+
+| Problem | Try |
+|---|---|
+| The other device can't open the page | Same Wi-Fi? Click **Yes** when ScreenLink asks about the firewall (or run `share --add-firewall-rule`). Public and guest Wi-Fi often blocks devices from reaching each other: use your home Wi-Fi or a phone hotspot |
+| "Wrong or expired code" | Codes work once and last 5 minutes. Send the newest code or link from the ScreenLink window |
+| "Sharing was stopped" | The emergency stop is on. Click **Resume sharing** in the ScreenLink window, then send the new code |
+| No Allow popup appeared | It may be behind other windows or on another monitor; the terminal shows the request too |
+| Choppy or delayed picture | Choose **Smooth** or 30 FPS; move closer to the router; on a source install add `dxcam` and `opencv-python-headless` |
+| `ModuleNotFoundError: No module named 'aiohttp'` | You ran a Python without the dependencies: use `.venv\Scripts\python -m screenlink share` (or `pip install -r requirements.txt`), or `ScreenLink.exe` |
+| Black screen (macOS) | Grant Screen Recording permission to your terminal, then restart it |
+| Clicks land in the wrong place | Check display scaling; see the troubleshooting guide |
+| The IP address changed | The window and terminal update by themselves; send the new link |
+
+More in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Configuration
 
@@ -188,16 +264,15 @@ Commonly changed settings:
 
 Invalid values are rejected at startup with a clear message.
 
-## Deployment
+## Advanced: encryption, remote access and run at login
 
 ScreenLink is meant to run on the computer being shared; there is no central server to deploy.
 
 - **Encryption:** start with `--tls-cert cert.pem --tls-key key.pem` to serve HTTPS/WSS. Viewers then use `https://`.
 - **Remote access:** reach the host through a VPN or `ssh -L 8765:127.0.0.1:8765 user@host`. Never port-forward.
 - **Run at login:** use Task Scheduler (Windows), a LaunchAgent (macOS) or a systemd user service (Linux) running `python -m screenlink serve -c /path/config.yaml`. It must run in the user's desktop session to capture the screen.
-- **Release builds:** `python -m build` produces a wheel and sdist. Tagged versions (`v*`) are published as GitHub Releases by CI.
 
-## Architecture
+## How it works
 
 ```
 capture thread ─► latest-frame slot ─► per-viewer encoder ─► WebSocket ─► browser (decode, draw, ACK)
@@ -214,64 +289,46 @@ Modules, protocols, REST endpoints and the recording format are covered in [ARCH
 
 **Stack:** Python with asyncio and aiohttp; NumPy, Pillow and optional OpenCV/dxcam; Tkinter for host popups; a plain HTML, CSS and JavaScript web client with no framework or build step.
 
-## Development
+## Build and development
 
 ```bash
 pip install -r requirements-dev.txt
-python -m screenlink serve --capture-backend synthetic    # safe: streams a test pattern
+python -m screenlink serve --capture-backend synthetic    # safe: streams a test pattern, not your screen
 ```
 
-| Check | Command |
+| Task | Command |
 |---|---|
-| Tests (147) | `pytest -q` |
+| All tests | `pytest -q` |
 | Without the browser test | `pytest -q -m "not e2e"` |
-| Lint and security rules | `ruff check screenlink tests` |
+| Lint and security rules | `ruff check screenlink tests packaging` |
 | Types | `mypy` |
 | Dependency audit | `pip-audit -r requirements.txt` |
-| Build | `python -m build` |
+| Python package (wheel + sdist) | `python -m build` |
+| Windows `ScreenLink.exe` | `pip install pyinstaller` then `python packaging/build_exe.py` (see [CONTRIBUTING.md](CONTRIBUTING.md#building-the-windows-app)) |
+| Speed on this computer | `python -m screenlink bench-local --fps 30 60` |
 
-The suite covers pacing, coordinate mapping, command validation, authentication and authorization, the server end to end, recordings, and a browser test that drives real Chrome against a synthetic host. That test is skipped when Chrome isn't installed; set `CHROME_PATH` to choose a browser. CI runs everything on Linux, Windows and macOS (see [`.github/workflows`](.github/workflows)).
+The tests cover pacing, encoding, coordinate mapping, command validation, authentication and authorization, pairing, emergency stop and resume, the server end to end, recordings, and a browser test that drives real Chrome (mouse, touch gestures, keyboard, toolbar, recordings, one-click link) against a synthetic host. That test is skipped when Chrome isn't installed; set `CHROME_PATH` to choose a browser. CI runs everything on Linux, Windows and macOS, builds `ScreenLink.exe`, and publishes tagged versions (`v*`) as GitHub Releases.
 
-## Troubleshooting
+## Known limitations
 
-| Problem | Try |
-|---|---|
-| Friend can't connect | The firewall prompt was declined: run `share --add-firewall-rule` and click **Yes**. On public/guest Wi-Fi that isolates devices, use a phone hotspot |
-| Choppy or delayed | Choose **Smooth**, 30 FPS, or install `dxcam` and `opencv-python-headless` |
-| Black screen (macOS) | Grant Screen Recording permission to your terminal, then restart it |
-| Clicks land in the wrong place | Check display scaling; see the troubleshooting guide |
-| No popup appeared | It may be behind other windows or on another monitor; the terminal also shows the request |
+- **No audio.** Only the picture is shared.
+- **Same network by design.** For access from outside, use a VPN or an SSH tunnel; never forward a router port.
+- **Plain HTTP by default.** Use `--tls-cert/--tls-key` on networks you don't fully trust.
+- **Very high resolutions** (4K at 60 FPS) depend on the host's CPU and the Wi-Fi; JPEG frames are encoded on the CPU (no hardware H.264 yet).
+- **Wayland** on Linux restricts capture and input; use an X11 session. macOS needs Screen Recording and Accessibility permissions.
+- **Windows secure screens** (UAC prompts, the lock screen) can't be captured or controlled, and Ctrl+Alt+Del can't be injected.
+- **Phones:** tested with Chrome's touch emulation in the automated browser test; real-device behaviour can differ slightly between Android and iOS browsers.
+- `ScreenLink.exe` is not code-signed, so SmartScreen warns on first run.
 
-More in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+## License, terms and contact
 
-## Security
-
-- Remote connections need a token or a one-time pairing code, **and** the host's approval.
-- View-only sessions can only watch; the server enforces it for every command and REST endpoint.
-- The emergency stop disconnects everyone and revokes every pairing token.
-- Strict security headers: CSP, frame denial, and a WebSocket Origin check.
-
-Details: [SECURITY.md](SECURITY.md) (including how to report a vulnerability privately), [threat model](docs/THREAT_MODEL.md), [security audit](docs/SECURITY_AUDIT.md), [privacy](PRIVACY.md).
-
-## Roadmap
-
-Planned, in order of value: system audio, WebRTC for connections across NAT without a VPN, hardware H.264 encoding, built-in self-signed TLS, signed installers with a tray icon, and an accessibility pass. Reasoning and sizes are in [docs/AUDIT.md](docs/AUDIT.md#5-roadmap).
-
-Known limits: no audio yet; Wayland is restricted by its security model; Ctrl+Alt+Del can't be injected on Windows; MP4 export needs ffmpeg.
-
-## Contributing, support and license
-
-- Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
-- Questions and bugs: [SUPPORT.md](SUPPORT.md). Changes per release: [CHANGELOG.md](CHANGELOG.md).
-- Licensed under the [MIT License](LICENSE).
-
-## Terms, privacy and contact
-
+- Licensed under the [MIT License](LICENSE). Contributions welcome: [CONTRIBUTING.md](CONTRIBUTING.md), [Code of Conduct](CODE_OF_CONDUCT.md).
 - [Terms and Conditions](TERMS.md): only use ScreenLink on computers you own or have permission to access.
 - [Privacy Policy](PRIVACY.md): no telemetry, no accounts; everything stays on your computer.
-- [Security policy](SECURITY.md): how to report a vulnerability privately.
+- Help: [SUPPORT.md](SUPPORT.md). Changes per release: [CHANGELOG.md](CHANGELOG.md).
 
 ScreenLink is created and maintained by **Chekuri Satyanarayana Raja Varma**.
 
 - Email: [satyanarayanarajavarma@gmail.com](mailto:satyanarayanarajavarma@gmail.com)
 - Phone: +91 79934 16574
+- GitHub: [github.com/chsrajavarma8/screenlink](https://github.com/chsrajavarma8/screenlink)

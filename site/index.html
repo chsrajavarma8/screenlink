@@ -44,7 +44,7 @@
     <h2>Everything a remote session needs, nothing it doesn't</h2>
     <div class="grid3">
       <article><h3>Fast</h3><p>Up to 60 FPS; about 10–15 ms from screen to browser in our tests on one laptop. Only the parts of the screen that change are sent, and quality adapts automatically when the connection is busy.</p></article>
-      <article><h3>Full control</h3><p>Mouse, scroll, every key, and shortcuts like Alt+Tab or Win+R. An on-screen keyboard works on phones and tablets.</p></article>
+      <article><h3>Full control</h3><p>Mouse, scroll, every key, and shortcuts like Alt+Tab or Win+R. On phones: tap to click, hold to right-click, two fingers to scroll, pinch to zoom, plus an on-screen keyboard.</p></article>
       <article><h3>Windows &amp; desktops</h3><p>List, focus, snap, tile, minimize and close windows on the other computer, and switch virtual desktops.</p></article>
       <article><h3>Recordings</h3><p>Record a session in four quality levels with pause and resume. Search, rename, play back in the browser and export to MP4 or WebM.</p></article>
       <article><h3>Files &amp; clipboard</h3><p>Drag-and-drop file transfer with integrity checks, plus clipboard sync in the direction you choose.</p></article>
@@ -103,7 +103,7 @@ python -m venv .venv
 .venv\Scripts\activate        # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt</code></pre></li>
       <li><h3>Share</h3><pre><code>python -m screenlink share</code></pre><p>The terminal shows an address and a 6-digit code. On Windows you can also double-click <code>share-lan.bat</code>.</p></li>
-      <li><h3>Connect</h3><p>The other person opens the address in their browser and types the code. Click <b>Allow</b> on your screen and you're connected.</p></li>
+      <li><h3>Connect</h3><p>Send the one-click link from the ScreenLink window, or let them scan its QR code. Click <b>Allow</b> on your screen and you're connected.</p></li>
     </ol>
     <p class="muted">Same Wi-Fi works out of the box. For connections over the internet, use a VPN (such as WireGuard) or an SSH tunnel; don't port-forward. See the <a href="https://github.com/chsrajavarma8/screenlink/blob/main/docs/TROUBLESHOOTING.md">troubleshooting guide</a>.</p>
   </section>

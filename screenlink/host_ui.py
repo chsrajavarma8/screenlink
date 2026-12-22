@@ -48,7 +48,11 @@ class HostUI:
         self._share_widgets: dict[str, Any] = {}
         self._share_hidden_by_user = False
         self._share_url = ""
+        self._share_info: dict[str, Any] = {}
         self._connected = False
+        self._was_connected = False
+        self._sessions: list[dict[str, str]] = []
+        self._is_stopped = False
         self.on_stop = on_stop
         self.on_resume = on_resume
         self._stopped: Any = None          # "sharing stopped -- Resume?" window
@@ -95,10 +99,11 @@ class HostUI:
         if self.available:
             self._q.put(("rec", dict(status), time.monotonic()))
 
-    def set_share(self, url: str, code: str | None, ttl_s: int = 300) -> None:
-        """Show / refresh the share window with the one-click link and its pairing code."""
+    def set_share(self, **info: Any) -> None:
+        """Show / refresh the host home window: IP, port, one-click link, QR code, pairing code.
+        Keys: url (one-click link), code, ttl_s, ip, port, base (plain address), network, others."""
         if self.available:
-            self._q.put(("share", url, code, ttl_s))
+            self._q.put(("share", dict(info)))
 
     def show_stopped(self, source: str) -> None:
         """After an emergency stop: tell the host person and offer 'Resume sharing'."""
@@ -143,16 +148,23 @@ class HostUI:
                     self._show_request(*item[1:])
                 elif kind == "update":
                     self._connected = bool(item[1])
+                    self._sessions = list(item[1])
+                    self._view_only = bool(item[2])
+                    self._render_share_status()
                     self._refresh_share_visibility()
                     if self.banner:
                         self._update_banner(item[1], item[2])
                 elif kind == "share":
-                    self._show_share(*item[1:])
+                    self._show_share(item[1])
                 elif kind == "rec":
                     self._update_recording(item[1], item[2])
                 elif kind == "stopped":
+                    self._is_stopped = True
+                    self._render_share_status()
                     self._show_stopped(item[1])
                 elif kind == "resumed":
+                    self._is_stopped = False
+                    self._render_share_status()
                     self._close_stopped()
                 elif kind == "stop":
                     self._root.quit()
@@ -285,68 +297,141 @@ class HostUI:
         win.focus_force()
         win.bell()
 
-    # ------------------------------------------------------------------ share window
+    # ------------------------------------------------------------------ share window (host home)
     def _refresh_share_visibility(self) -> None:
         w = self._share
         if w is None:
             return
-        if self._connected or self._share_hidden_by_user:
-            w.withdraw()  # nothing on screen while a session runs
-        else:
+        if self._share_hidden_by_user:
+            w.withdraw()
+        elif self._connected and not self._was_connected:
+            w.iconify()  # nothing covers the screen during a session; still one click away in the taskbar
+        elif not self._connected and self._was_connected:
             w.deiconify()
+        self._was_connected = self._connected
 
-    def _copy_link(self) -> None:
+    def _copy(self, text: str, key: str, label: str) -> None:
         try:
             self._root.clipboard_clear()
-            self._root.clipboard_append(self._share_url)
+            self._root.clipboard_append(text)
             self._root.update()
-            btn = self._share_widgets.get("copy")
+            btn = self._share_widgets.get(key)
             if btn is not None:
                 btn.config(text="Copied ✓")
-                btn.after(1500, lambda: btn.config(text="Copy link"))
+                btn.after(1500, lambda: btn.config(text=label))
         except Exception:
-            log.exception("copy link failed")
+            log.exception("copy failed")
+
+    def _btn(self, parent: Any, text: str, color: str, command: Callable[[], Any], bold: bool = True) -> Any:
+        tk = self._tk
+        return tk.Button(parent, text=text, bg=color, fg="white" if color != BTN else FG, activebackground=color,
+                         activeforeground="white" if color != BTN else FG, relief="flat", bd=0, padx=12, pady=5,
+                         font=("Segoe UI", 10, "bold" if bold else "normal"), cursor="hand2", command=command)
 
     def _make_share(self) -> None:
         tk = self._tk
         win = tk.Toplevel(self._root, bg=BG, padx=20, pady=16)
-        win.title("ScreenLink - share your screen")
+        win.title("ScreenLink")
         win.resizable(False, False)
-        tk.Label(win, text="Share your screen", bg=BG, fg=FG, font=("Segoe UI", 14, "bold")).pack(anchor="w")
-        tk.Label(win, text="Send this link. It connects in one click: no code to type.", bg=BG, fg=MUTED,
+        head = tk.Frame(win, bg=BG)
+        head.pack(fill="x")
+        tk.Label(head, text="ScreenLink", bg=BG, fg=FG, font=("Segoe UI", 15, "bold")).pack(side="left")
+        status = tk.Label(head, text="", bg=BG, fg=GREEN, font=("Segoe UI", 10, "bold"))
+        status.pack(side="right")
+
+        tk.Label(win, text="Connect from a phone, tablet or computer on the same Wi-Fi", bg=BG, fg=MUTED,
                  font=("Segoe UI", 10)).pack(anchor="w", pady=(2, 10))
+        grid = tk.Frame(win, bg=BG)
+        grid.pack(fill="x")
+        vals: dict[str, Any] = {}
+        for r, (key, title) in enumerate((("ip", "IP ADDRESS"), ("port", "PORT"), ("base", "ADDRESS"),
+                                          ("network", "NETWORK"))):
+            tk.Label(grid, text=title, bg=BG, fg=MUTED, font=("Segoe UI", 9, "bold")).grid(
+                row=r, column=0, sticky="w", pady=2)
+            big = key == "ip"
+            vals[key] = tk.Label(grid, text="", bg=BG, fg=FG, font=("Consolas", 16 if big else 11,
+                                                                     "bold" if big else "normal"))
+            vals[key].grid(row=r, column=1, sticky="w", padx=(14, 8), pady=2)
+        copy_ip = self._btn(grid, "Copy IP", BTN, lambda: self._copy(self._share_info.get("ip", ""), "copy_ip",
+                                                                     "Copy IP"), bold=False)
+        copy_ip.grid(row=0, column=2, sticky="e")
+        copy_addr = self._btn(grid, "Copy address", BTN,
+                              lambda: self._copy(self._share_info.get("base", ""), "copy_addr", "Copy address"),
+                              bold=False)
+        copy_addr.grid(row=2, column=2, sticky="e")
+        grid.columnconfigure(1, weight=1)
+
+        tk.Label(win, text="Fastest: send this one-click link (pairing code included)", bg=BG, fg=MUTED,
+                 font=("Segoe UI", 10)).pack(anchor="w", pady=(12, 4))
         row = tk.Frame(win, bg=BG)
         row.pack(fill="x")
         link = tk.Entry(row, bg=BTN, fg=FG, readonlybackground=BTN, insertbackground=FG, relief="flat",
-                        font=("Consolas", 11), width=38)
+                        font=("Consolas", 10), width=40)
         link.pack(side="left", fill="x", expand=True, ipady=6)
-        copy = tk.Button(row, text="Copy link", bg=BLUE, fg="white", activebackground=BLUE, activeforeground="white",
-                         relief="flat", bd=0, padx=14, pady=6, font=("Segoe UI", 10, "bold"), cursor="hand2",
-                         command=self._copy_link)
+        copy = self._btn(row, "Copy link", BLUE, lambda: self._copy(self._share_url, "copy", "Copy link"))
         copy.pack(side="left", padx=(8, 0))
+
         body = tk.Frame(win, bg=BG)
-        body.pack(fill="x", pady=(14, 0))
+        body.pack(fill="x", pady=(12, 0))
         qr = tk.Canvas(body, bg="white", highlightthickness=0, width=1, height=1)
         qr.pack(side="left")
         info = tk.Frame(body, bg=BG)
         info.pack(side="left", fill="both", expand=True, padx=(16, 0))
-        tk.Label(info, text="On a phone: scan the QR code", bg=BG, fg=MUTED, font=("Segoe UI", 10)).pack(anchor="w")
-        addr = tk.Label(info, text="", bg=BG, fg=MUTED, font=("Segoe UI", 10), justify="left")
-        addr.pack(anchor="w", pady=(12, 0))
-        code = tk.Label(info, text="", bg=BG, fg=FG, font=("Segoe UI", 22, "bold"))
+        tk.Label(info, text="Phone: scan the QR code with the camera", bg=BG, fg=MUTED,
+                 font=("Segoe UI", 10)).pack(anchor="w")
+        tk.Label(info, text="Or open the address and type the code:", bg=BG, fg=MUTED,
+                 font=("Segoe UI", 10)).pack(anchor="w", pady=(10, 0))
+        code = tk.Label(info, text="", bg=BG, fg=FG, font=("Segoe UI", 24, "bold"))
         code.pack(anchor="w")
-        tk.Label(info, text="Single use. A new link appears after each\nconnection, and you still click Allow.",
-                 bg=BG, fg=MUTED, font=("Segoe UI", 9), justify="left").pack(anchor="w", pady=(8, 0))
+        tk.Label(info, text="Single use, 5 minutes. A new code appears\nafter each connection. You still click Allow.",
+                 bg=BG, fg=MUTED, font=("Segoe UI", 9), justify="left").pack(anchor="w", pady=(6, 0))
+
+        tk.Label(win, text="CONNECTED", bg=BG, fg=MUTED, font=("Segoe UI", 9, "bold")).pack(anchor="w", pady=(14, 2))
+        viewers = tk.Label(win, text="", bg=BG, fg=FG, font=("Segoe UI", 10), justify="left")
+        viewers.pack(anchor="w")
+        others = tk.Label(win, text="", bg=BG, fg=MUTED, font=("Segoe UI", 9), justify="left")
+        others.pack(anchor="w", pady=(6, 0))
+
+        bottom = tk.Frame(win, bg=BG)
+        bottom.pack(fill="x", pady=(12, 0))
+        stop = self._btn(bottom, "Stop sharing", RED, self.on_stop)
+        stop.pack(side="left")
+        resume = self._btn(bottom, "Resume sharing", GREEN, lambda: self.on_resume() if self.on_resume else None)
 
         def hide() -> None:
             self._share_hidden_by_user = True
             win.withdraw()
 
-        tk.Button(win, text="Hide", bg=BTN, fg=FG, activebackground=BTN, activeforeground=FG, relief="flat", bd=0,
-                  padx=14, pady=5, font=("Segoe UI", 10), cursor="hand2", command=hide).pack(anchor="e", pady=(12, 0))
+        self._btn(bottom, "Hide", BTN, hide, bold=False).pack(side="right")
         win.protocol("WM_DELETE_WINDOW", hide)
         self._share = win
-        self._share_widgets = {"link": link, "copy": copy, "qr": qr, "code": code, "addr": addr}
+        self._share_widgets = {"link": link, "copy": copy, "qr": qr, "code": code, "status": status,
+                               "viewers": viewers, "others": others, "stop": stop, "resume": resume,
+                               "copy_ip": copy_ip, "copy_addr": copy_addr, **vals}
+
+    def _render_share_status(self) -> None:
+        w = self._share_widgets
+        if not w:
+            return
+        n = len(self._sessions)
+        if self._is_stopped:
+            w["status"].config(text="■ Stopped", fg=RED)
+            w["stop"].pack_forget()
+            w["resume"].pack(side="left")
+        else:
+            w["status"].config(text=f"● Sharing · {n} connected" if n else "● Ready · waiting for a connection",
+                               fg=GREEN)
+            w["resume"].pack_forget()
+            w["stop"].pack(side="left")
+        if n:
+            def right(s: dict[str, str]) -> str:
+                return "control" if s["role"] == "controller" and not self._view_only else "view only"
+            lines = [f"{s['remote']}  ·  {right(s)}" for s in self._sessions[:4]]
+            if n > 4:
+                lines.append(f"+{n - 4} more")
+            w["viewers"].config(text="\n".join(lines), fg=FG)
+        else:
+            w["viewers"].config(text="Nobody yet", fg=MUTED)
 
     def _draw_qr(self, canvas: Any, text: str) -> None:
         try:
@@ -364,26 +449,37 @@ class HostUI:
                 if dark:
                     canvas.create_rectangle(x * cell, y * cell, (x + 1) * cell, (y + 1) * cell, fill="black", width=0)
 
-    def _show_share(self, url: str, code: str | None, ttl_s: int) -> None:
+    def _show_share(self, info: dict[str, Any]) -> None:
         first = self._share is None
         if first:
             self._make_share()
         w = self._share_widgets
+        self._share_info = info
+        url, code = info.get("url", ""), info.get("code")
         self._share_url = url
         w["link"].config(state="normal")
         w["link"].delete(0, "end")
         w["link"].insert(0, url)
         w["link"].config(state="readonly")
         w["code"].config(text=f"{code[:3]} {code[3:]}" if code else "")
-        w["addr"].config(text=f"Or open {url.split('#', 1)[0]}\nand type this code:")
+        w["ip"].config(text=info.get("ip") or "no network")
+        w["port"].config(text=str(info.get("port", "")))
+        w["base"].config(text=(info.get("base") or "").rstrip("/"))
+        w["network"].config(text=info.get("network") or "unknown")
+        others = info.get("others") or []
+        w["others"].config(text=("Other addresses of this computer: " + ", ".join(others)) if others else "")
         self._draw_qr(w["qr"], url)
-        self._refresh_share_visibility()
-        if first and not self._connected:
+        self._render_share_status()
+        if first:
             win = self._share
             win.update_idletasks()
             win.geometry(f"+{(win.winfo_screenwidth() - win.winfo_reqwidth()) // 2}"
-                         f"+{(win.winfo_screenheight() - win.winfo_reqheight()) // 4}")
-            win.lift()
+                         f"+{max(0, (win.winfo_screenheight() - win.winfo_reqheight()) // 4)}")
+            if self._connected:
+                win.iconify()
+                self._was_connected = True
+            else:
+                win.lift()
 
     # ------------------------------------------------------------------ emergency stop
     def _close_stopped(self) -> None:

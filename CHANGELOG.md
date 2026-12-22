@@ -10,6 +10,9 @@ The first public release. It includes everything below; earlier internal builds 
 
 ### Added
 
+- **About 40 % faster encoding for 60 FPS.** JPEG frames go straight from the captured buffer through OpenCV's libjpeg-turbo instead of a Pillow round trip: 7 ms instead of 12 ms for a 1920×1200 frame, with the same size and quality. On the reference laptop, Balanced and Sharp (native resolution) now sustain 60 FPS (Balanced reached 45 before). Recordings use the same path.
+- **Host home window.** Shows the **IP address** (large), port, full address and network (name and Private/Public), with **Copy IP**, **Copy address** and **Copy link**, the QR code, the pairing code, who is connected with which rights, and **Stop sharing** / **Resume sharing**. It minimizes itself during a session and follows network changes: a new IP address, another Wi-Fi, or a disconnect.
+- **Touch gestures on phones and tablets:** tap = click (double-tap = double-click), long-press = right-click, one-finger drag = drag, two-finger drag = scroll, pinch = zoom and pan with **Reset zoom**. View-only viewers can zoom and pan too.
 - **One-click connect link.** `share` prints a link with the pairing code in its `#fragment` (for example `http://192.168.1.20:8765/#code=482913`): opening it connects straight away, with no code to type. The host still clicks **Allow**.
 - **Share window on the host** with that link, a **Copy link** button, a **QR code** for phones and the current code. It hides itself while someone is connected and updates after every connection.
 - **Sharing works on Public Wi-Fi.** On a *Public* network, `share` asks once (the normal Windows Yes/No prompt) to open its port for Private and Public networks (rule `ScreenLink-TCP-<port>`). `--add-firewall-rule` does the same on any network, `--no-firewall-rule` leaves the firewall alone, and the terminal warns when Windows blocks all incoming connections.
@@ -62,10 +65,14 @@ Found and fixed before release; see [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT
 
 ### Fixed
 
+- At exactly 33 % or 25 % scale, on screens whose size isn't divisible by 3 or 4, frames came out one pixel larger than announced.
 - Dirty-rectangle patches were misaligned on the OpenCV path.
 - Same-machine connections briefly showed "Waiting for Allow".
 - All mypy errors and lint findings are resolved.
 - Two uploads with the same name running at once no longer overwrite each other. The second one is saved as `name (1).ext` (#12).
+- The test helper for WebSocket messages made one logout test fail on every Python 3.10 run; the server itself was already correct.
+- **The picture froze when Windows refused fast (DXGI) capture**, for example during a UAC prompt or on the lock screen. It now falls back to GDI capture frame by frame and switches back to DXGI by itself (retried every 2 s).
+- **On Python 3.10 an emergency stop or Discard could fail to stop a recording.** `asyncio.wait_for` on 3.10 can swallow a cancellation that races with a new frame arriving; the recorder now also stops on an explicit flag.
 
 [Unreleased]: https://github.com/chsrajavarma8/screenlink/compare/v1.0.0...HEAD
 [1.0.0]: https://github.com/chsrajavarma8/screenlink/releases/tag/v1.0.0

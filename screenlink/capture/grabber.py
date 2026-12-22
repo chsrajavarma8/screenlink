@@ -106,6 +106,8 @@ class DXCamGrabber(BaseGrabber):
         self._cams: dict[int, Any] = {}
         self._mss = MSSGrabber()   # for monitor geometry (same coordinate space)
         self._last: dict[tuple, Frame] = {}
+        self._retry_at = 0.0       # after a DXGI failure, use mss until then
+        self.fallbacks = 0
 
     def monitors(self) -> list[Monitor]:
         return self._mss.monitors()
@@ -116,15 +118,28 @@ class DXCamGrabber(BaseGrabber):
         mons = self.monitors()
         mon = mons[monitor]
         area = self.area(monitor, region)
-        cam = self._cams.get(monitor)
-        if cam is None:
-            cam = self._dxcam.create(output_idx=monitor - 1, output_color="BGRA")
-            self._cams[monitor] = cam
+        if time.monotonic() < self._retry_at:
+            return self._mss.grab(monitor, region)
         rel = (area["left"] - mon["left"], area["top"] - mon["top"],
                area["left"] - mon["left"] + area["width"], area["top"] - mon["top"] + area["height"])
         t0 = time.perf_counter()
         ts = time.time()
-        arr = cam.grab(region=rel)
+        try:
+            cam = self._cams.get(monitor)
+            if cam is None:
+                cam = self._dxcam.create(output_idx=monitor - 1, output_color="BGRA")
+                self._cams[monitor] = cam
+            arr = cam.grab(region=rel)
+        except Exception as e:
+            # DXGI refuses while a secure desktop (UAC, lock screen) or protected/exclusive content
+            # is up, and after display mode changes. Keep the picture flowing with mss (GDI) and
+            # try DXGI again shortly; it is ~10x faster once it works again.
+            self.fallbacks += 1
+            if self.fallbacks <= 3 or self.fallbacks % 100 == 0:
+                log.warning("DXGI capture unavailable (%s); using GDI for now, retrying in 2 s", e)
+            self._release(monitor)
+            self._retry_at = time.monotonic() + 2.0
+            return self._mss.grab(monitor, region)
         cap_ms = (time.perf_counter() - t0) * 1000.0
         key = (monitor, rel)
         if arr is None:
@@ -136,6 +151,14 @@ class DXCamGrabber(BaseGrabber):
         f = Frame(arr.tobytes(), w, h, area["left"], area["top"], ts, t0, cap_ms)
         self._last = {key: f}
         return f
+
+    def _release(self, monitor: int) -> None:
+        cam = self._cams.pop(monitor, None)
+        if cam is not None:
+            try:
+                cam.release()
+            except Exception:
+                pass
 
     def close(self) -> None:
         for cam in self._cams.values():

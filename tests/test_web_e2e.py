@@ -178,6 +178,41 @@ def test_web_ui_end_to_end(e2e_env):
                 w, h = host.capture.area["width"], host.capture.area["height"]
                 assert abs(moves[-1][1] - w * 0.5) <= 3 and abs(moves[-1][2] - h * 0.25) <= 3
 
+                # ---- touch: tap = left click, long-press = right click, pinch = zoom (and back)
+                await page.send("Emulation.setTouchEmulationEnabled", enabled=True, maxTouchPoints=5)
+
+                async def touch(kind, *pts):
+                    await page.send("Input.dispatchTouchEvent", type=kind,
+                                    touchPoints=[{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(pts)])
+
+                cx, cy = r[0] + r[2] * 0.25, r[1] + r[3] * 0.5
+                host.input.events.clear()
+                await touch("touchStart", (cx, cy))
+                await touch("touchEnd")
+                await asyncio.sleep(0.4)
+                clicks = [e for e in host.input.events if e[0] == "button"]
+                assert clicks == [("button", "left", True), ("button", "left", False)], clicks
+                moves = [e for e in host.input.events if e[0] == "move"]
+                assert abs(moves[-1][1] - w * 0.25) <= 3 and abs(moves[-1][2] - h * 0.5) <= 3
+                host.input.events.clear()
+                await touch("touchStart", (cx, cy))
+                await asyncio.sleep(0.8)
+                await touch("touchEnd")
+                await asyncio.sleep(0.4)
+                clicks = [e for e in host.input.events if e[0] == "button"]
+                assert clicks == [("button", "right", True), ("button", "right", False)], clicks
+                host.input.events.clear()
+                mx, my = r[0] + r[2] * 0.5, r[1] + r[3] * 0.5
+                await touch("touchStart", (mx - 20, my), (mx + 20, my))
+                for k in range(1, 9):
+                    await touch("touchMove", (mx - 20 - k * 15, my), (mx + 20 + k * 15, my))
+                await touch("touchEnd")
+                await page.wait("document.getElementById('screen').style.transform.includes('scale')")
+                assert not [e for e in host.input.events if e[0] == "button"]  # zooming sends no clicks
+                await page.click("#zoom-reset")
+                await page.wait("document.getElementById('screen').style.transform === ''")
+                await page.send("Emulation.setTouchEmulationEnabled", enabled=False)
+
                 # ---- on-screen keyboard: Shift (sticky) + a, then a
                 await page.click("#btn-keys")
                 await page.wait("!document.getElementById('kbd').classList.contains('hidden')")
