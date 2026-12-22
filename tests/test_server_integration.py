@@ -42,16 +42,21 @@ class Harness:
 
 
 async def next_json(ws, type_, timeout=5.0):
-    async def loop():
-        while True:
-            msg = await ws.receive()
-            if msg.type == aiohttp.WSMsgType.TEXT:
-                m = json.loads(msg.data)
-                if m.get("type") == type_:
-                    return m
-            elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.CLOSING):
-                raise ConnectionError(f"closed: {ws.close_code}")
-    return await asyncio.wait_for(loop(), timeout)
+    # Receive in this task (ws.receive's own timeout), not inside asyncio.wait_for: on Python 3.10,
+    # wait_for runs the loop in a separate task and aiohttp's client then reports the server's
+    # close code as 1006.
+    deadline = asyncio.get_running_loop().time() + timeout
+    while True:
+        left = deadline - asyncio.get_running_loop().time()
+        if left <= 0:
+            raise asyncio.TimeoutError(f"no {type_!r} message within {timeout} s")
+        msg = await ws.receive(timeout=left)
+        if msg.type == aiohttp.WSMsgType.TEXT:
+            m = json.loads(msg.data)
+            if m.get("type") == type_:
+                return m
+        elif msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.CLOSING):
+            raise ConnectionError(f"closed: {ws.close_code}")
 
 
 async def request(ws, type_, rid, **fields):
