@@ -93,6 +93,12 @@ This allows WebSocket connections to any host from the page. Script injection is
 
 A free name was picked only against files on disk, so two uploads of the same name running at once both got it, and the second one to finish replaced the first. **Fix:** a name is also taken if an upload in progress has reserved it, and reserving a name is atomic. At `end_upload`, if the name now exists and `overwrite` is off, the next free name is used. **Tests:** `test_two_uploads_with_same_name_keep_both`, `test_upload_does_not_replace_file_created_meanwhile`.
 
+## Dependency advisories
+
+### D1 (CVE-2026-137940, Pillow 13.0.0, not affected)
+
+Pillow's `ImageMath` integer divide and modulo can crash on `INT32_MIN / -1` from a crafted mode-`I` TIFF. Pillow has no fixed release yet. ScreenLink never calls `ImageMath`, and it only decodes JPEG frames it encoded itself (recording export, test client), so it can't be reached. `pip-audit` in CI ignores this one ID, with a comment to drop the ignore once Pillow ships a fix.
+
 ## Checks with no findings
 
 - **Secrets:** no tokens, keys or passwords in the code, tests or docs. `.env`, `*.pem`, `*.key` and local configs are git-ignored. Tokens are generated at runtime with `secrets`.

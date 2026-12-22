@@ -21,7 +21,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pip-audit
-      - run: pip-audit -r requirements.txt --strict --progress-spinner off
+      # CVE-2026-137940 (Pillow 13.0.0, no fixed release yet): a crash in ImageMath integer divide/modulo.
+      # ScreenLink never uses ImageMath and only decodes JPEGs it produced itself; see docs/SECURITY_AUDIT.md.
+      # Remove the ignore once Pillow ships a fix.
+      - run: pip-audit -r requirements.txt --strict --progress-spinner off --ignore-vuln CVE-2026-137940
 
   secrets:
     name: Secret scan (gitleaks)
