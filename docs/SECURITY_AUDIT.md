@@ -1,4 +1,4 @@
-# Security audit: ScreenLink 1.1.0
+# Security audit: ScreenLink 1.0.0
 
 | | |
 |---|---|
@@ -67,7 +67,7 @@ This allows WebSocket connections to any host from the page. Script injection is
 
 `sha1` is used only to notice clipboard changes, never for security. Marked `usedforsecurity=False`.
 
-## Follow-up fixes (after 1.1.0, from GitHub issues)
+## Follow-up fixes (before the 1.0.0 release, from GitHub issues)
 
 ### F1 (#10, High, fixed): the master token skipped the approval and role checks on REST
 

@@ -1,4 +1,6 @@
-# Privacy
+# Privacy Policy
+
+Last updated: 22 December 2026 · Applies to ScreenLink 1.0.0 and later. See also the [Terms and Conditions](TERMS.md).
 
 ScreenLink is self-hosted software. There is no ScreenLink company server, account or cloud: everything runs on the computer you start it on.
 
@@ -37,3 +39,17 @@ The web page stores one item, the session token, in `sessionStorage`. It disappe
 ## Recording other people
 
 If your screen shows other people (video calls, chats, email), they may have a right to know they're being recorded. Laws differ by country. Get consent before you record.
+
+## Changes to this policy
+
+If a future release changes what ScreenLink processes, this file is updated in the same release and the change is listed in [CHANGELOG.md](CHANGELOG.md).
+
+## Contact
+
+Questions or requests about privacy:
+
+**Chekuri Satyanarayana Raja Varma**, creator and developer of ScreenLink
+
+- Email: [satyanarayanarajavarma@gmail.com](mailto:satyanarayanarajavarma@gmail.com)
+- Phone: +91 79934 16574
+- GitHub: [github.com/chsrajavarma8/screenlink](https://github.com/chsrajavarma8/screenlink)

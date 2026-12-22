@@ -46,19 +46,71 @@ jobs:
           name: dist
           path: dist/
 
+  exe:
+    name: Build ScreenLink.exe (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller "opencv-python-headless>=4.8" "dxcam>=0.0.5"
+      - name: Build
+        run: python packaging/build_exe.py
+      - name: Smoke test the exe
+        shell: bash
+        run: |
+          ./dist/ScreenLink.exe --version | grep -q "screenlink"
+          ./dist/ScreenLink.exe --about | grep -q "TERMS.md"
+          ./dist/ScreenLink.exe serve --capture-backend synthetic --port 8765 --token ci-token > serve.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8765/api/health && break; sleep 1; done
+          curl -sf http://127.0.0.1:8765/ | grep -q "ScreenLink"
+          curl -sf -o /dev/null http://127.0.0.1:8765/static/app.js
+          taskkill //F //IM ScreenLink.exe || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exe
+          path: dist/ScreenLink.exe
+
   release:
     name: GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, exe]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
           name: dist
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: exe
+          path: dist
+      - name: Checksums and release notes
+        run: |
+          cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt && cd ..
+          version="${GITHUB_REF_NAME#v}"
+          {
+            echo "## Download"
+            echo
+            echo "- **Windows:** \`ScreenLink.exe\`: download and double-click, no Python needed. If SmartScreen warns, click *More info → Run anyway* (the program is open source but not code-signed)."
+            echo "- **Python (any OS):** \`pip install screenlink-${version}-py3-none-any.whl\`, then run \`screenlink share\`."
+            echo "- Checksums: \`SHA256SUMS.txt\`."
+            echo
+            echo "By using ScreenLink you agree to the [Terms and Conditions](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/TERMS.md) and [Privacy Policy](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/PRIVACY.md)."
+            echo "Contact the developer, Chekuri Satyanarayana Raja Varma: satyanarayanarajavarma@gmail.com · +91 79934 16574"
+            echo
+            awk -v v="$version" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' CHANGELOG.md
+          } > notes.md
+          cat notes.md
       - uses: softprops/action-gh-release@v2
         with:
+          name: ScreenLink ${{ github.ref_name }}
+          body_path: notes.md
           files: dist/*
-          generate_release_notes: true

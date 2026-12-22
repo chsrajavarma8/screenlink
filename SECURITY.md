@@ -6,15 +6,17 @@ ScreenLink gives another person your screen, mouse and keyboard. Security bugs t
 
 | Version | Supported |
 |---------|-----------|
-| 1.1.x   | Yes       |
-| < 1.1   | No. Upgrade: 1.1 fixes authorization issues (see [CHANGELOG.md](CHANGELOG.md)). |
+| 1.0.x   | Yes       |
+| Unreleased development builds | No. Use the latest [release](https://github.com/chsrajavarma8/screenlink/releases). |
 
 ## Reporting a vulnerability
 
 **Please don't open a public issue for security problems.**
 
 Use GitHub's private reporting: **Security → Report a vulnerability** on
-<https://github.com/chsrajavarma8/screenlink/security/advisories/new>.
+<https://github.com/chsrajavarma8/screenlink/security/advisories/new>,
+or email the developer, Chekuri Satyanarayana Raja Varma, at
+[satyanarayanarajavarma@gmail.com](mailto:satyanarayanarajavarma@gmail.com) with "ScreenLink security" in the subject.
 
 Please include:
 

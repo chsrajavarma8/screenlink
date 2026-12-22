@@ -39,6 +39,17 @@ python -m build                  # wheel + sdist
 node --check screenlink/client/web/app.js   # JS syntax (optional locally)
 ```
 
+## Building the Windows app
+
+`ScreenLink.exe` is built with PyInstaller from `packaging/`. On Windows:
+
+```bash
+pip install -r requirements.txt pyinstaller "opencv-python-headless>=4.8" "dxcam>=0.0.5"
+python packaging/build_exe.py      # writes dist/ScreenLink.exe and prints its SHA-256
+```
+
+Pushing a `v*` tag builds it in CI and attaches it to the GitHub release together with the wheel, sdist and `SHA256SUMS.txt`.
+
 ## Project layout
 
 See [ARCHITECTURE.md](ARCHITECTURE.md). In short:

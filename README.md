@@ -15,6 +15,7 @@
 
 - [Features](#features)
 - [Screenshots](#screenshots)
+- [Download for Windows (ScreenLink.exe)](#download-for-windows-screenlinkexe)
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [Quick start](#quick-start)
@@ -28,6 +29,7 @@
 - [Security](#security)
 - [Roadmap](#roadmap)
 - [Contributing, support and license](#contributing-support-and-license)
+- [Terms, privacy and contact](#terms-privacy-and-contact)
 
 ## Features
 
@@ -47,6 +49,17 @@
 | ![Recordings dialog](site/img/recordings.webp) | ![Recording player](site/img/player.webp) | ![Phone with keyboard](site/img/mobile-keyboard.webp) |
 
 All screenshots use the built-in synthetic test screen.
+
+## Download for Windows (ScreenLink.exe)
+
+No Python needed.
+
+1. Download **`ScreenLink.exe`** from the [latest release](https://github.com/chsrajavarma8/screenlink/releases/latest).
+2. Double-click it. If Windows SmartScreen warns about an unknown publisher, click **More info → Run anyway** (the program is open source but not code-signed).
+3. A window shows the address and 6-digit pairing code to send to the other person (same Wi-Fi). If Windows Firewall asks, allow **Private networks** only.
+4. When they connect, click **Allow control**, **Allow view only** or **Deny**. Close the window to stop sharing.
+
+`ScreenLink.exe` takes the same options as the Python command, for example `ScreenLink.exe share --view-only`, `ScreenLink.exe serve` (this computer only) or `ScreenLink.exe --help`. Each release also lists the file's SHA-256 checksum in `SHA256SUMS.txt`.
 
 ## Requirements
 
@@ -121,7 +134,7 @@ Don't open a port on your router. Use a VPN or an SSH tunnel so ScreenLink still
 
 ## Using the web UI
 
-The remote screen fills the window. A small floating toolbar at the top (bottom on phones) holds everything:
+The remote screen fills the window. A small floating toolbar at the top (bottom on phones) holds everything. A few seconds after you connect it slides out of the way so nothing covers the remote screen; move the pointer to the top edge, or tap the small handle (at the bottom on phones), to bring it back.
 
 - **Status**: Live or Watching, current FPS and delay.
 - **30 | 60** FPS and **Smooth / Balanced / Sharp** quality.
@@ -251,3 +264,14 @@ Known limits: no audio yet; Wayland is restricted by its security model; Ctrl+Al
 - Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
 - Questions and bugs: [SUPPORT.md](SUPPORT.md). Changes per release: [CHANGELOG.md](CHANGELOG.md).
 - Licensed under the [MIT License](LICENSE).
+
+## Terms, privacy and contact
+
+- [Terms and Conditions](TERMS.md): only use ScreenLink on computers you own or have permission to access.
+- [Privacy Policy](PRIVACY.md): no telemetry, no accounts; everything stays on your computer.
+- [Security policy](SECURITY.md): how to report a vulnerability privately.
+
+ScreenLink is created and maintained by **Chekuri Satyanarayana Raja Varma**.
+
+- Email: [satyanarayanarajavarma@gmail.com](mailto:satyanarayanarajavarma@gmail.com)
+- Phone: +91 79934 16574

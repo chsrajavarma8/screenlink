@@ -134,6 +134,7 @@
     for (const p of S.pending.values()) { clearTimeout(p.t); p.reject(new Error("Disconnected")); }
     S.pending.clear();
     closeAllPanels();
+    showBar(0);
     if (ev.code === 4003) {
       sessionStorage.removeItem("sl_token");
       return showLogin("That code or token was not accepted.", "error");
@@ -198,6 +199,7 @@
         for (let i = 0; i < 5; i++) setTimeout(ping, i * 120);
         if (m.role === "controller") loadMonitors();
         if (m.role === "viewer") toast("You can watch only — mouse and keyboard are disabled");
+        showBar(2500);
         canvas.focus();
         break;
       case "pong": onPong(m); break;
@@ -418,12 +420,42 @@
   };
   document.addEventListener("fullscreenchange", () => {
     document.body.classList.toggle("fs", !!document.fullscreenElement);
-    $("bar").classList.toggle("tucked", !!document.fullscreenElement);
+    if (S.connected) showBar(1500);
   });
-  $("bar-handle").onclick = () => $("bar").classList.toggle("tucked");
+
+  // ---- toolbar auto-hide: once connected, the remote screen gets the whole window.
+  // The toolbar slides away after a moment; move the pointer to the top edge (bottom on
+  // phones) or tap the small handle to bring it back.
+  const bar = $("bar");
+  let tuckTimer = 0, tuckHintShown = false;
+  function barBusy() {
+    return bar.matches(":hover") || bar.contains(document.activeElement) && document.activeElement.tagName === "SELECT"
+      || !$("pop-menu").classList.contains("hidden") || !$("dialog-wrap").classList.contains("hidden");
+  }
+  function tuckBar() {
+    if (!S.connected) return;
+    if (barBusy()) { tuckTimer = setTimeout(tuckBar, 1500); return; }
+    bar.classList.add("tucked");
+    document.body.classList.add("bar-tucked");
+    if (!tuckHintShown) {
+      tuckHintShown = true;
+      toast(matchMedia("(max-width: 560px)").matches ? "Tap the handle at the bottom to show the toolbar"
+        : "Move the pointer to the top edge to show the toolbar");
+    }
+  }
+  function showBar(hideAfterMs = 3000) {
+    clearTimeout(tuckTimer);
+    bar.classList.remove("tucked");
+    document.body.classList.remove("bar-tucked");
+    if (hideAfterMs > 0 && S.connected) tuckTimer = setTimeout(tuckBar, hideAfterMs);
+  }
+  $("bar-handle").onclick = () => showBar(4000);
+  bar.addEventListener("pointerleave", () => { if (S.connected) showBar(1500); });
+  bar.addEventListener("pointerdown", () => { if (S.connected) showBar(4000); });
   document.addEventListener("mousemove", (e) => {
-    if (!document.fullscreenElement) return;
-    if (e.clientY < 6) $("bar").classList.remove("tucked");
+    if (!S.connected || !bar.classList.contains("tucked")) return;
+    const bottomBar = matchMedia("(max-width: 560px)").matches;
+    if (bottomBar ? e.clientY > innerHeight - 8 : e.clientY < 8) showBar(2000);
   });
   $("btn-disconnect").onclick = () => {
     S.manualClose = true;

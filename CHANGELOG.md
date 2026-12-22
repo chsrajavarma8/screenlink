@@ -4,32 +4,15 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
-### Security
+## [1.0.0] - 2026-12-22
 
-These fixes are listed in detail in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md#follow-up-fixes-after-110-from-github-issues).
-
-- The master token no longer bypasses the host's approval on REST. `/api/snapshot`, `/api/files/download`, `/api/recordings/...` and `/api/metrics` need a live connection the host allowed, and the controller role where it applies (#10).
-- `POST /api/logout` now also disconnects every open session that used the token, with close code 4005 (#7).
-- Limits on resources: the rate limiter's memory is capped, uploads are capped by `files.max_concurrent_uploads` and `files.max_uploads_per_session`, and WebSockets that haven't authenticated yet count against `max_clients` (#8).
-- Download file names are made safe in the `Content-Disposition` header, and the exact name is sent percent-encoded in `filename*` (#9).
-
-### Fixed
-
-- Two uploads with the same name running at once no longer overwrite each other. The second one is saved as `name (1).ext` (#12).
-
-## [1.1.0] - 2026-12-15
-
-### Security
-
-These fixes are listed in detail in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
-
-- View-only sessions can now only watch. File transfer, clipboard, recordings, macros, settings and the window list need control (H1).
-- REST endpoints need a live, host-approved connection. Screenshots, file downloads and recordings also need the controller role (H2, H3).
-- The emergency stop revokes every pairing token (H4). The new `POST /api/logout` endpoint revokes a single token, and **Disconnect** calls it (M1).
-- Recordings: disk-space guard, size cap, retention cleanup, and an always-visible **Recording your screen** sign on the host (M2).
+The first public release. It includes everything below; earlier internal builds (numbered 1.0.0 and 1.1.0 during development) were never published.
 
 ### Added
 
+- **Windows app: `ScreenLink.exe`.** A single-file program attached to the GitHub release; no Python needed. Double-click it to share your screen on the same Wi-Fi: it shows the address and pairing code to send, and asks you to Allow each connection.
+- **Terms and Conditions** ([TERMS.md](TERMS.md)) and developer contact details in the Privacy Policy, README, Support and Security pages, the landing page, the connect screen and `screenlink --about`.
+- **Toolbar hides itself after you connect.** The remote screen gets the whole window; move the pointer to the top edge (or tap the handle at the bottom on phones) to bring the toolbar back.
 - **Allow / Deny popup** on the host for every remote connection. You can allow control, allow view only, or deny; Alt+C, Alt+V and Esc work as shortcuts. No answer within 30 seconds denies.
 - **Recordings library**:
   - four quality presets, pause/resume, discard, and a time limit;
@@ -43,6 +26,13 @@ These fixes are listed in detail in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT
 - `.env` support with `.env.example`; a `recording:` config section; `--banner` and `--no-approval` flags.
 - Open-source project files: LICENSE (MIT), CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, PRIVACY, SUPPORT, ARCHITECTURE, threat model, audits, issue and PR templates, CI, CodeQL, secret scanning, and a GitHub Pages landing page.
 - A browser end-to-end test that drives real Chrome against a synthetic host.
+- Core features:
+  - 30/60/custom FPS streaming with monotonic pacing, ACK flow control and stale-frame dropping;
+  - multi-monitor and region capture, change detection with dirty-rectangle patches, and a lag guard;
+  - full mouse and keyboard control;
+  - window management (focus, move, resize, snap, tile, workspaces), clipboard sync, file transfer, macros and layouts;
+  - snapshots and session recording, a telemetry HUD and benchmarks;
+  - token and pairing-code authentication, a panic hotkey, and view-only mode.
 
 ### Changed
 
@@ -52,23 +42,25 @@ These fixes are listed in detail in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT
 - The sharing banner is off by default (`--banner` turns it on).
 - Typed text is sent in paced batches, so apps like Windows 11 Notepad no longer drop characters.
 
+### Security
+
+Found and fixed before release; see [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
+
+- View-only sessions can now only watch. File transfer, clipboard, recordings, macros, settings and the window list need control (H1).
+- REST endpoints need a live, host-approved connection. Screenshots, file downloads and recordings also need the controller role (H2, H3).
+- The emergency stop revokes every pairing token (H4). The new `POST /api/logout` endpoint revokes a single token, and **Disconnect** calls it (M1).
+- Recordings: disk-space guard, size cap, retention cleanup, and an always-visible **Recording your screen** sign on the host (M2).
+- The master token no longer bypasses the host's approval on REST. `/api/snapshot`, `/api/files/download`, `/api/recordings/...` and `/api/metrics` need a live connection the host allowed, and the controller role where it applies (#10).
+- `POST /api/logout` now also disconnects every open session that used the token, with close code 4005 (#7).
+- Limits on resources: the rate limiter's memory is capped, uploads are capped by `files.max_concurrent_uploads` and `files.max_uploads_per_session`, and WebSockets that haven't authenticated yet count against `max_clients` (#8).
+- Download file names are made safe in the `Content-Disposition` header, and the exact name is sent percent-encoded in `filename*` (#9).
+
 ### Fixed
 
 - Dirty-rectangle patches were misaligned on the OpenCV path.
 - Same-machine connections briefly showed "Waiting for Allow".
 - All mypy errors and lint findings are resolved.
+- Two uploads with the same name running at once no longer overwrite each other. The second one is saved as `name (1).ext` (#12).
 
-## 1.0.0 - 2026-12-15 (not published separately)
-
-### Added
-
-- The first release:
-  - 30/60/custom FPS streaming with monotonic pacing, ACK flow control and stale-frame dropping;
-  - multi-monitor and region capture, change detection with dirty-rectangle patches, and a lag guard;
-  - full mouse and keyboard control;
-  - window management (focus, move, resize, snap, tile, workspaces), clipboard sync, file transfer, macros and layouts;
-  - snapshots and session recording, a telemetry HUD and benchmarks;
-  - token and pairing-code authentication, a panic hotkey, and view-only mode.
-
-[Unreleased]: https://github.com/chsrajavarma8/screenlink/compare/v1.1.0...HEAD
-[1.1.0]: https://github.com/chsrajavarma8/screenlink/releases/tag/v1.1.0
+[Unreleased]: https://github.com/chsrajavarma8/screenlink/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/chsrajavarma8/screenlink/releases/tag/v1.0.0

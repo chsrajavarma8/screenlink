@@ -50,6 +50,10 @@ button:active { transform: translateY(1px); }
 .card input[type=text] { font-size: 26px; letter-spacing: 6px; text-align: center; padding: 12px; }
 .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--muted); }
 .status { min-height: 20px; font-size: 13px; }
+.legal { font-size: 11.5px; color: var(--muted); line-height: 1.5; text-align: center; }
+.legal a { color: var(--muted); }
+.legal a:hover { color: var(--text); }
+.card .legal + .legal { margin-top: -8px; }
 .status.error { color: #ff8a8a; }
 .status.wait { color: var(--warn); }
 .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent;
@@ -78,7 +82,7 @@ button:active { transform: translateY(1px); }
 #bar-handle { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 19; width: 64px; height: 14px;
   display: none; align-items: center; justify-content: center; background: var(--surface); border-radius: 0 0 10px 10px; cursor: pointer; }
 #bar-handle svg { width: 14px; height: 14px; }
-body.fs #bar-handle { display: flex; }
+body.bar-tucked #bar-handle { display: flex; }
 .chip { display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-radius: 9px; background: var(--surface-2);
   font-size: 12.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #666; flex: none; }
@@ -194,6 +198,9 @@ body.viewer .ctl-only { display: none !important; }
 @media (max-width: 560px) {
   #bar { top: auto; bottom: calc(8px + env(safe-area-inset-bottom)); gap: 3px; padding: 4px; }
   #bar.tucked { transform: translate(-50%, 130%); }
+  #bar-handle { top: auto; bottom: 0; border-radius: 10px 10px 0 0; height: 18px; width: 72px; }
+  #bar-handle svg { transform: rotate(180deg); }
+  body.kb-open #bar-handle { bottom: var(--kbh, 0px); }
   #quality { display: none; }
   .chip { padding: 5px 7px; }
   .popover { top: auto; bottom: 70px; left: 8px !important; right: 8px; width: auto; }

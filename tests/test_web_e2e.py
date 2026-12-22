@@ -207,6 +207,23 @@ def test_web_ui_end_to_end(e2e_env):
                 await page.click("#pl-close")
                 assert len(host.recordings.list()) == 1
 
+                # ---- the toolbar hides itself so the remote screen gets the whole window,
+                #      and comes back when the pointer reaches the top edge
+                await page.send("Input.dispatchMouseEvent", type="mouseMoved", x=640, y=400)
+                await page.wait("document.getElementById('bar').classList.contains('tucked')"
+                                " && document.body.classList.contains('bar-tucked')", timeout=15)
+                assert await page.js("getComputedStyle(document.getElementById('bar-handle')).display") == "flex"
+                await page.send("Input.dispatchMouseEvent", type="mouseMoved", x=640, y=2)
+                await page.wait("!document.getElementById('bar').classList.contains('tucked')")
+                await page.send("Input.dispatchMouseEvent", type="mouseMoved", x=640, y=400)
+                await page.wait("document.getElementById('bar').classList.contains('tucked')", timeout=15)
+                await page.click("#bar-handle")
+                await page.wait("!document.getElementById('bar').classList.contains('tucked')")
+
+                # ---- the connect screen links the terms, privacy policy and developer contact
+                assert await page.js("[...document.querySelectorAll('#login .legal a')].map(a=>a.href).join(' ')"
+                                     ".includes('TERMS.md')")
+
                 assert page.errors == [], page.errors
 
                 # ---- a viewer only gets watch controls, and the server enforces it

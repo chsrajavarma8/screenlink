@@ -6,6 +6,10 @@
     python -m screenlink bench-local            capture+encode benchmark, 30 vs 60 FPS (no network)
     python -m screenlink bench  --url ... --token ...   end-to-end benchmark against a running host
     python -m screenlink client --url ... --token ...   minimal Python test client
+    python -m screenlink about                  version, license, terms, privacy and developer contact
+
+ScreenLink.exe (the Windows build) takes the same commands; double-clicked with no
+arguments it runs ``share``, so the window shows the address and pairing code to send.
 """
 from __future__ import annotations
 
@@ -20,6 +24,28 @@ from typing import Any
 
 from . import __version__
 from .config import PRESETS, is_loopback, load_config
+
+REPO_URL = "https://github.com/chsrajavarma8/screenlink"
+DEVELOPER = "Chekuri Satyanarayana Raja Varma"
+DEVELOPER_EMAIL = "satyanarayanarajavarma@gmail.com"
+DEVELOPER_PHONE = "+91 79934 16574"
+ABOUT_TEXT = f"""ScreenLink {__version__}: self-hosted remote desktop in your browser.
+Free and open source under the MIT License.
+
+Terms and Conditions: {REPO_URL}/blob/main/TERMS.md
+Privacy Policy:       {REPO_URL}/blob/main/PRIVACY.md
+Source and releases:  {REPO_URL}
+
+Only use ScreenLink on computers you own or have permission to access.
+
+Created by {DEVELOPER}
+  Email: {DEVELOPER_EMAIL}
+  Phone: {DEVELOPER_PHONE}"""
+
+
+def is_frozen() -> bool:
+    """True when running as the PyInstaller-built ScreenLink.exe."""
+    return bool(getattr(sys, "frozen", False))
 
 
 def _lan_ip() -> str | None:
@@ -232,6 +258,7 @@ def cmd_serve(a: argparse.Namespace) -> int:
             lines.append("          an SSH tunnel or a VPN on untrusted networks.")
     for w in platform_warnings():
         lines.append(" NOTE: " + w)
+    lines.append(f" Terms: {REPO_URL}/blob/main/TERMS.md   Privacy: {REPO_URL}/blob/main/PRIVACY.md")
     lines.append(bar)
     print("\n".join(lines), flush=True)
     share = getattr(a, "share", False)
@@ -356,9 +383,22 @@ def cmd_bench_local(a: argparse.Namespace) -> int:
     return 0
 
 
+class _AboutAction(argparse.Action):
+    """``--about``: print ABOUT_TEXT as written (argparse's version action would re-wrap it)."""
+
+    def __init__(self, option_strings, dest, **kwargs):
+        super().__init__(option_strings, dest, nargs=0, default=argparse.SUPPRESS, **kwargs)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        print(ABOUT_TEXT)
+        parser.exit()
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="screenlink", description="Low-latency screen streaming + remote control")
     p.add_argument("--version", action="version", version=f"screenlink {__version__}")
+    p.add_argument("--about", action=_AboutAction,
+                   help="show license, terms, privacy and developer contact, then exit")
     sub = p.add_subparsers(dest="cmd")
 
     s = sub.add_parser("serve", help="run the host (default)")
@@ -370,6 +410,9 @@ def build_parser() -> argparse.ArgumentParser:
     sh.add_argument("--add-firewall-rule", action="store_true",
                     help="Windows: add an inbound rule for the port on Private networks (needs Administrator)")
     sh.set_defaults(func=cmd_serve, share=True, host="0.0.0.0")
+
+    ab = sub.add_parser("about", help="version, license, terms, privacy and developer contact")
+    ab.set_defaults(func=cmd_about)
 
     m = sub.add_parser("monitors", help="list monitors")
     m.add_argument("--capture-backend")
@@ -430,12 +473,44 @@ def _add_serve_args(s: argparse.ArgumentParser) -> None:
     s.add_argument("--log-level", choices=["DEBUG", "INFO", "WARNING", "ERROR"])
 
 
+def cmd_about(a: argparse.Namespace) -> int:
+    print(ABOUT_TEXT)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    double_clicked = argv is None and is_frozen() and len(sys.argv) == 1
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or (argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--version")):
+    if double_clicked:
+        argv = ["share"]  # ScreenLink.exe opened from Explorer: share on the LAN, with pairing code + Allow popup
+    elif not argv or (argv[0].startswith("-") and argv[0] not in ("-h", "--help", "--version", "--about")):
         argv = ["serve", *argv]
-    args = build_parser().parse_args(argv)
-    return args.func(args)
+    try:
+        args = build_parser().parse_args(argv)
+        return args.func(args)
+    except SystemExit as e:
+        if not double_clicked:
+            raise
+        # keep the console window open so the message can be read before it closes
+        if e.code not in (None, 0):
+            print(e.code if isinstance(e.code, str) else f"ScreenLink exited with code {e.code}", file=sys.stderr)
+        _pause_before_exit()
+        return e.code if isinstance(e.code, int) else 1
+    except Exception:
+        if not double_clicked:
+            raise
+        import traceback
+        traceback.print_exc()
+        print(f"\nScreenLink stopped because of an error. Please report it: {REPO_URL}/issues", file=sys.stderr)
+        _pause_before_exit()
+        return 1
+
+
+def _pause_before_exit() -> None:
+    try:
+        input("\nPress Enter to close this window...")
+    except (EOFError, KeyboardInterrupt):
+        pass
 
 
 if __name__ == "__main__":

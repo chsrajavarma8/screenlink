@@ -1,6 +1,6 @@
 # Threat model
 
-Method: STRIDE over the data flows below. It was last reviewed for v1.1.0 (December 2026).
+Method: STRIDE over the data flows below. It was last reviewed for v1.0.0 (December 2026).
 
 ## System and trust boundaries
 
