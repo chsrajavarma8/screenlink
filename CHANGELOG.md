@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-23
+
+### Added
+
+- **Windows installer: `ScreenLink-Setup.exe`.** Installs ScreenLink with Start-menu shortcuts (including a *view only* one), an optional desktop shortcut and an entry in *Installed apps* for uninstalling. It installs for your account without an administrator prompt (you can choose all users instead), closes a running ScreenLink before upgrading, and keeps your settings and recordings in `%USERPROFILE%\.screenlink` when you uninstall. The single-file `ScreenLink.exe` is still attached for those who prefer no installation.
+
 ## [1.0.0] - 2026-12-22
 
 The first public release. It includes everything below; earlier internal builds (numbered 1.0.0 and 1.1.0 during development) were never published.
@@ -74,5 +80,6 @@ Found and fixed before release; see [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT
 - **The picture froze when Windows refused fast (DXGI) capture**, for example during a UAC prompt or on the lock screen. It now falls back to GDI capture frame by frame and switches back to DXGI by itself (retried every 2 s).
 - **On Python 3.10 an emergency stop or Discard could fail to stop a recording.** `asyncio.wait_for` on 3.10 can swallow a cancellation that races with a new frame arriving; the recorder now also stops on an explicit flag.
 
-[Unreleased]: https://github.com/chsrajavarma8/screenlink/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/chsrajavarma8/screenlink/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/chsrajavarma8/screenlink/releases/tag/v1.0.1
 [1.0.0]: https://github.com/chsrajavarma8/screenlink/releases/tag/v1.0.0

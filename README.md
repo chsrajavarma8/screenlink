@@ -80,8 +80,8 @@ Per-OS details (macOS permissions, Linux packages, Wayland limits): [docs/PLATFO
 
 No Python needed.
 
-1. Download **`ScreenLink.exe`** from the [latest release](https://github.com/chsrajavarma8/screenlink/releases/latest).
-2. Double-click it. If Windows SmartScreen warns about an unknown publisher, click **More info → Run anyway**. The program is open source but not code-signed.
+1. Download **`ScreenLink-Setup.exe`** (installer) or **`ScreenLink.exe`** (single file, nothing to install) from the [latest release](https://github.com/chsrajavarma8/screenlink/releases/latest).
+2. Run it. If Windows SmartScreen warns about an unknown publisher, click **More info → Run anyway**. The program is open source but not code-signed. The installer adds ScreenLink to the Start menu (with a *view only* shortcut), optionally to the desktop, and to *Installed apps* for uninstalling; it needs no administrator rights. Uninstalling keeps your settings and recordings in `%USERPROFILE%\.screenlink`.
 3. The **ScreenLink window** opens with your IP address, a one-click link and a QR code (see [Start sharing](#start-sharing)). A console window shows the same information and a log.
 4. To stop, close the console window.
 
@@ -304,7 +304,7 @@ python -m screenlink serve --capture-backend synthetic    # safe: streams a test
 | Types | `mypy` |
 | Dependency audit | `pip-audit -r requirements.txt` |
 | Python package (wheel + sdist) | `python -m build` |
-| Windows `ScreenLink.exe` | `pip install pyinstaller` then `python packaging/build_exe.py` (see [CONTRIBUTING.md](CONTRIBUTING.md#building-the-windows-app)) |
+| Windows `ScreenLink.exe` and `ScreenLink-Setup.exe` | `pip install pyinstaller` then `python packaging/build_exe.py --installer` (needs [Inno Setup 6](https://jrsoftware.org/isinfo.php) for the installer; see [CONTRIBUTING.md](CONTRIBUTING.md#building-the-windows-app)) |
 | Speed on this computer | `python -m screenlink bench-local --fps 30 60` |
 
 The tests cover pacing, encoding, coordinate mapping, command validation, authentication and authorization, pairing, emergency stop and resume, the server end to end, recordings, and a browser test that drives real Chrome (mouse, touch gestures, keyboard, toolbar, recordings, one-click link) against a synthetic host. That test is skipped when Chrome isn't installed; set `CHROME_PATH` to choose a browser. CI runs everything on Linux, Windows and macOS, builds `ScreenLink.exe`, and publishes tagged versions (`v*`) as GitHub Releases.

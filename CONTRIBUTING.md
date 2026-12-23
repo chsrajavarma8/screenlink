@@ -46,9 +46,10 @@ node --check screenlink/client/web/app.js   # JS syntax (optional locally)
 ```bash
 pip install -r requirements.txt pyinstaller "opencv-python-headless>=4.8" "dxcam>=0.0.5"
 python packaging/build_exe.py      # writes dist/ScreenLink.exe and prints its SHA-256
+python packaging/build_exe.py --installer   # also dist/ScreenLink-Setup.exe (needs Inno Setup 6)
 ```
 
-Pushing a `v*` tag builds it in CI and attaches it to the GitHub release together with the wheel, sdist and `SHA256SUMS.txt`.
+The installer is defined in `packaging/ScreenLink.iss`. Pushing a `v*` tag builds both in CI and attaches them to the GitHub release together with the wheel, sdist and `SHA256SUMS.txt`.
 
 ## Project layout
 

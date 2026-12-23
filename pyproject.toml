@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "screenlink"
-version = "1.0.0"
+version = "1.0.1"
 description = "Self-hosted, low-latency remote desktop: 30/60 FPS screen sharing, remote mouse/keyboard and window control, recordings, in any browser"
 readme = "README.md"
 requires-python = ">=3.10"

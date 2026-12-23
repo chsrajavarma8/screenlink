@@ -58,8 +58,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller "opencv-python-headless>=4.8" "dxcam>=0.0.5"
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
       - name: Build
-        run: python packaging/build_exe.py
+        run: python packaging/build_exe.py --installer
       - name: Smoke test the exe
         shell: bash
         run: |
@@ -70,10 +72,22 @@ jobs:
           curl -sf http://127.0.0.1:8765/ | grep -q "ScreenLink"
           curl -sf -o /dev/null http://127.0.0.1:8765/static/app.js
           taskkill //F //IM ScreenLink.exe || true
+      - name: Smoke test the installer (silent install, run, uninstall)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "ScreenLink"
+          Start-Process dist\ScreenLink-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/CURRENTUSER","/DIR=$dir" -Wait
+          $out = & "$dir\ScreenLink.exe" --version
+          if ($out -notmatch "screenlink") { throw "installed exe did not run: $out" }
+          Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES" -Wait
+          Start-Sleep -Seconds 3
+          if (Test-Path "$dir\ScreenLink.exe") { throw "uninstall left ScreenLink.exe behind" }
       - uses: actions/upload-artifact@v4
         with:
           name: exe
-          path: dist/ScreenLink.exe
+          path: |
+            dist/ScreenLink.exe
+            dist/ScreenLink-Setup.exe
 
   release:
     name: GitHub release
@@ -99,7 +113,8 @@ jobs:
           {
             echo "## Download"
             echo
-            echo "- **Windows:** \`ScreenLink.exe\`: download and double-click, no Python needed. If SmartScreen warns, click *More info → Run anyway* (the program is open source but not code-signed)."
+            echo "- **Windows installer:** \`ScreenLink-Setup.exe\`: Start-menu shortcuts and an uninstaller, no administrator rights needed."
+            echo "- **Windows, no install:** \`ScreenLink.exe\`: download and double-click, no Python needed. If SmartScreen warns, click *More info → Run anyway* (the program is open source but not code-signed)."
             echo "- **Python (any OS):** \`pip install screenlink-${version}-py3-none-any.whl\`, then run \`screenlink share\`."
             echo "- Checksums: \`SHA256SUMS.txt\`."
             echo
